@@ -39,6 +39,16 @@ export class Input {
   private joyId = -1; private joyOx = 0; private joyOy = 0;
   private lookId = -1; private lastX = 0; private lastY = 0;
 
+  /* 外壳在竖屏时把整个画面旋转 90°（默认横屏，用户自然把手机横过来）；
+     触摸的原始坐标是竖屏坐标系，这里统一换算回画面坐标系。 */
+  private rotated(): boolean { return matchMedia('(orientation: portrait) and (pointer: coarse)').matches; }
+  private mapPt(e: PointerEvent): { x: number; y: number } {
+    return this.rotated() ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY };
+  }
+  private mapDelta(rdx: number, rdy: number): { x: number; y: number } {
+    return this.rotated() ? { x: rdy, y: -rdx } : { x: rdx, y: rdy };
+  }
+
   constructor(
     private canvas: HTMLCanvasElement,
     private layer: HTMLElement,
@@ -63,9 +73,10 @@ export class Input {
       }
       this.setMode('touch');
       layer.setPointerCapture(e.pointerId);
-      if (e.clientX < innerWidth * I.touchLeftFrac && this.joyId < 0) {
+      const p = this.mapPt(e);
+      if (p.x < this.layer.clientWidth * I.touchLeftFrac && this.joyId < 0) {
         this.joyId = e.pointerId; this.joyOx = e.clientX; this.joyOy = e.clientY;
-        joy.base.style.transform = `translate(${e.clientX}px, ${e.clientY}px)`;
+        joy.base.style.transform = `translate(${p.x}px, ${p.y}px)`;
         joy.knob.style.transform = 'translate(0px, 0px)';
         joy.base.classList.add('on');
       } else if (this.lookId < 0) {
@@ -74,7 +85,8 @@ export class Input {
     });
     layer.addEventListener('pointermove', e => {
       if (e.pointerId === this.joyId) {
-        let dx = e.clientX - this.joyOx, dy = e.clientY - this.joyOy;
+        const jd = this.mapDelta(e.clientX - this.joyOx, e.clientY - this.joyOy);
+        let dx = jd.x, dy = jd.y;
         const len = Math.hypot(dx, dy);
         if (len > I.joyRadius) { dx *= I.joyRadius / len; dy *= I.joyRadius / len; }
         joy.knob.style.transform = `translate(${dx}px, ${dy}px)`;
@@ -83,7 +95,8 @@ export class Input {
         this.move.x = (dx / Math.max(1, len)) * k; this.move.y = (-dy / Math.max(1, len)) * k;
         this.sprint = mag >= I.joySprintAt;
       } else if (e.pointerId === this.lookId) {
-        this.lookX += (e.clientX - this.lastX) * I.lookSensTouch; this.lookY += (e.clientY - this.lastY) * I.lookSensTouch;
+        const ld = this.mapDelta(e.clientX - this.lastX, e.clientY - this.lastY);
+        this.lookX += ld.x * I.lookSensTouch; this.lookY += ld.y * I.lookSensTouch;
         this.lastX = e.clientX; this.lastY = e.clientY;
       }
     });
