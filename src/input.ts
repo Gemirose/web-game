@@ -40,13 +40,22 @@ export class Input {
   private lookId = -1; private lastX = 0; private lastY = 0;
 
   /* 外壳在竖屏时把整个画面旋转 90°（默认横屏，用户自然把手机横过来）；
-     触摸的原始坐标是竖屏坐标系，这里统一换算回画面坐标系。 */
-  private rotated(): boolean { return matchMedia('(orientation: portrait) and (pointer: coarse)').matches; }
+     触摸的原始坐标是竖屏坐标系，这里统一换算回画面坐标系。
+     是否旋转只认外壳脚本开关的 html.rot，避免 CSS 与输入各判一次、偶尔不一致。 */
+  private lastRot = document.documentElement.classList.contains('rot');
+  private rotated(): boolean { return document.documentElement.classList.contains('rot'); }
   private mapPt(e: PointerEvent): { x: number; y: number } {
-    return this.rotated() ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY };
+    const vw = document.documentElement.clientWidth || innerWidth;
+    return this.rotated() ? { x: e.clientY, y: vw - e.clientX } : { x: e.clientX, y: e.clientY };
   }
   private mapDelta(rdx: number, rdy: number): { x: number; y: number } {
     return this.rotated() ? { x: rdy, y: -rdx } : { x: rdx, y: rdy };
+  }
+  private resetTouch(): void {
+    this.joyId = this.lookId = -1;
+    this.move.x = this.move.y = 0;
+    this.sprint = false;
+    this.joy.base.classList.remove('on');
   }
 
   constructor(
@@ -62,6 +71,11 @@ export class Input {
     for (const ev of ['gesturestart', 'gesturechange', 'gestureend']) document.addEventListener(ev, e => e.preventDefault());
     document.addEventListener('touchmove', e => { if (!(e.target as HTMLElement).closest('.scroll-ok')) e.preventDefault(); }, { passive: false });
     document.addEventListener('contextmenu', e => e.preventDefault());
+    /* 旋转状态切换时清掉进行中的触摸，避免旧坐标系的摇杆/视角残留造成乱飘 */
+    addEventListener('resize', () => {
+      const r = this.rotated();
+      if (r !== this.lastRot) { this.lastRot = r; this.resetTouch(); }
+    });
 
     /* ---------- 触摸 / 鼠标指针（统一走 layer） ---------- */
     layer.addEventListener('pointerdown', e => {
@@ -107,6 +121,7 @@ export class Input {
     };
     layer.addEventListener('pointerup', release);
     layer.addEventListener('pointercancel', release);
+    layer.addEventListener('lostpointercapture', release);
 
     /* ---------- 桌面：鼠标锁定与视角 ---------- */
     document.addEventListener('pointerlockchange', () => {

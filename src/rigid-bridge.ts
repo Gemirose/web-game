@@ -12,8 +12,10 @@
  *   3. for (ev of solver.drain()) bridge.onSolverEvent(ev)   // 同一 tick 内完成 detach，再 step
  *   4. bridge.step()                                          // world.step + 接触力事件 → 拆块/伤害
  */
-import RAPIER from '@dimforge/rapier3d-compat';
-import { FailMode, G, StructEvent, StructureSolver, hasCollider, isSupport } from './structure-solver';
+// 命名空间导入而不是默认导入：CDN 上的 rapier.es.js 在原生 ESM（import map）下一定有具名导出，
+// 默认导出则取决于打包产物，不能假设。类型（RAPIER.World 等）两种写法都可用。
+import * as RAPIER from '@dimforge/rapier3d-compat';
+import { FailMode, G, StructureSolver, hasCollider, isSupport, type StructEvent } from './structure-solver.js';
 
 type V3 = { x: number; y: number; z: number };
 type Q4 = { x: number; y: number; z: number; w: number };
@@ -141,6 +143,8 @@ export class RigidBridge {
         .setLinearDamping(0.02).setAngularDamping(0.15)
         .setCcdEnabled(level === 2).setCanSleep(true));
     const chunk: Chunk = { id, level, body, nodes, mass, com0, handles: [] };
+    // 接触力事件阈值：Rapier 对一对碰撞体怎样合并两边各自的阈值（取大/取小/相加），文档没有明说；
+    // 这里的逻辑对三种语义都成立 —— onForce 里还会用"自重倍数"二次过滤，所以最坏情况只是事件量变多、不会误判。
     const thr = cfg.eventThreshK * mass * G;
     for (const d of this.colliderDescs(nodes, com0)) {
       const col = this.world.createCollider(
