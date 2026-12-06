@@ -15,14 +15,14 @@ import { createSceneKit, type SceneKit } from './scene.js';
 import { ViewModel } from './viewmodel.js';
 import { Bits, DustSystem, Flashes, type Fx } from './dust.js';
 import { Building, type BuildingHooks } from './building.js';
-import { Player, type WalkEnv } from './player.js';
-import { heightAt, isWalkable } from './world/island.js';
-import { createWorldView } from './world/world-view.js';
+import { Player } from './player.js';
+import { heightAt } from './world/island.js';
+import { IslandWorld } from './world/world.js';
+import { PhysicsWorld } from './physics.js';
 import { Input } from './input.js';
 import { UI, type ToolId } from './ui.js';
 import { Perf } from './perf.js';
 import { MaterialKit } from './materials.js';
-import { Mech } from './mech.js';
 
 const DT = CONFIG.sim.dt;
 const $ = (id: string) => document.getElementById(id)!;
@@ -46,9 +46,9 @@ let renderer: THREE.WebGLRenderer;
 let kit: SceneKit;
 let vm: ViewModel;
 let fx: Fx;
-let building: Building;
+let world: IslandWorld;
+let physics: PhysicsWorld;
 let mats: MaterialKit;
-let mech: Mech;
 const player = new Player();
 let input: Input;
 const perf = new Perf();
@@ -81,6 +81,9 @@ function aimRay(): void {
   aimD.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
 }
 
+const activeBuilding = (): Building | null => world.activation.active();
+const targetBuilding = (): Building | null => activeBuilding() ?? world.activation.nearestOffer(player.x, player.z);
+
 function useTool(): void {
   if (!started) return;
   const T = CONFIG.tools;
@@ -90,28 +93,31 @@ function useTool(): void {
     nextHammer = t + T.hammerCooldown;
     vm.swing(() => {                                         // 砸下瞬间才取射线，命中与画面同步
       aimRay();
-      const p = building.pick(aimO, aimD, T.reach);
-      if (p) building.hammer(p);
+      const b = activeBuilding(); if (!b) { ui.toast('先靠近一栋楼接拆除任务'); return; }
+      const p = b.pick(aimO, aimD, T.reach);
+      if (p) b.hammer(p);
     });
   } else {
     aimRay();
-    const p = building.pick(aimO, aimD, T.reach);
+    const b = activeBuilding(); if (!b) { ui.toast('先靠近一栋楼接拆除任务'); return; }
+    const p = b.pick(aimO, aimD, T.reach);
     if (!p) { ui.toast('靠近一点，对准柱子、楼板或墙'); return; }
-    const r = building.placeCharge(p, T.delays[delayIdx]);
+    const r = b.placeCharge(p, T.delays[delayIdx]);
     if (r === 'full') ui.toast('装药已满'); else if (r === 'armed') ui.toast('引爆序列进行中，不能再布雷');
     else { vm.punch(); refreshChargeUi(); }
   }
 }
 
 function setTool(t: ToolId): void { tool = t; ui.setTool(t); vm.setTool(t); }
-function setXray(on: boolean): void { xray = on; building.setXray(on); ui.setXray(on); }
+function setXray(on: boolean): void { xray = on; activeBuilding()?.setXray(on); ui.setXray(on); }
 function cycleDelay(): void { delayIdx = (delayIdx + 1) % CONFIG.tools.delays.length; refreshChargeUi(); ui.toast(`新装药延时 ${CONFIG.tools.delays[delayIdx].toFixed(1)} 秒`); }
-function refreshChargeUi(): void { ui.setCharges(building.chargeCount, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], building.armed); }
+function refreshChargeUi(): void { const b = activeBuilding(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
 
 function detonate(): void {
   if (!started) return;
-  if (CONFIG.tools.requireSafeDistance && !building.isSafe(player.x, player.z)) { ui.toast('先退到金色安全线外再引爆'); return; }
-  const n = building.detonate();
+  const b = activeBuilding(); if (!b) { ui.toast('还没有接拆除任务'); return; }
+  if (CONFIG.tools.requireSafeDistance && !b.isSafe(player.x, player.z)) { ui.toast('先退到金色安全线外再引爆'); return; }
+  const n = b.detonate();
   if (n === 0) ui.toast('还没有布雷'); else if (n < 0) ui.toast('引爆序列进行中'); else ui.toast(`引爆序列启动 · ${n} 枚`);
   refreshChargeUi();
 }
@@ -133,42 +139,99 @@ const hooks: BuildingHooks = {
     ui.toast(ev.mode === FailMode.Overturn ? '楼体失稳 · 倾覆' : ev.mode === FailMode.SlabPunch ? '楼板被炸穿' : '楼体失稳 · 压溃', 2600);
   },
   onToast: m => ui.toast(m),
+  onCabinDetached: () => world?.requestEvac('电梯随楼体脱离，已把你撤离到安全区'),
+  onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, Math.min(1.2, sp * 0.05)); ui.toast('电梯坠毁'); },
 };
 
-/* ───────────────────────── 行走环境（地形 + 可拆楼楼板/障碍 + 电梯乘坐/扶梯传送） ───────────────────────── */
-const walkEnv: WalkEnv = {
-  walls: (x, z, feetY, out) => { for (const b of building.aliveBlockers(feetY)) out.push(b); mech.walls(x, z, feetY, out, building); },
-  groundY: (x, z, feetY) => {
-    let g = heightAt(x, z);
-    const L = building.layout, f = L.footprint;
-    if (x > f.minX && x < f.maxX && z > f.minZ && z < f.maxZ) {
-      for (let st = 0; st < L.stories; st++) {
-        const top = L.floorY(st + 1);
-        if (top <= feetY + CONFIG.player.step + 0.01 && building.floorAlive(st)) g = Math.max(g, top);
-      }
+
+
+/* ───────────────────────── 电梯面板 + 拆除任务（DOM 在 index.html 的 lift-panel） ───────────────────────── */
+let liftPanel: HTMLElement, liftStatus: HTMLElement, liftCall: HTMLButtonElement, liftTask: HTMLButtonElement;
+let liftFloorBtns: HTMLButtonElement[] = [];
+let liftKey = '';
+function liftBuilding(): Building | null { return world.buildingAt(player.x, player.z, 6); }
+function initLiftPanel(): void {
+  liftPanel = document.getElementById('lift-panel')!;
+  liftStatus = document.getElementById('lift-status')!;
+  liftCall = document.getElementById('lift-call') as HTMLButtonElement;
+  liftTask = document.createElement('button');
+  liftTask.id = 'lift-task'; liftTask.textContent = '接拆除任务';
+  liftPanel.appendChild(liftTask);
+  liftCall.addEventListener('pointerdown', e => {
+    e.preventDefault(); const b = liftBuilding(); if (!b) return;
+    b.elevator.pressHall(b.playerFloor(player.y)); ui.toast(`已呼梯 · ${b.playerFloor(player.y) + 1} 层`);
+  });
+  liftTask.addEventListener('pointerdown', e => {
+    e.preventDefault();
+    const act = activeBuilding();
+    if (act) { // 已激活：完成任务 → 废墟固化
+      if (world.activation.finishActive()) { ui.toast('任务完成 · 废墟留在原地'); refreshChargeUi(); }
+      return;
     }
-    return Math.max(g, mech.groundY(x, z, feetY));
-  },
-  conveyor: (x, z, feetY, out) => mech.conveyor(x, z, feetY, out),
-  ride: (x, z, feetY) => mech.ride(x, z, feetY, building),
-  passable: (x, z) => isWalkable(x, z),
-};
+    const offer = world.activation.nearestOffer(player.x, player.z);
+    if (!offer) return;
+    const r = world.activation.activate(offer.lot.id);
+    if (r === 'ok') { ui.toast(`已接任务 · ${offer.lot.name}（可锤可布雷）`, 3000); refreshChargeUi(); }
+    else if (r === 'busy') ui.toast('已有进行中的拆除任务');
+  });
+  const floorsEl = document.getElementById('lift-floors')!;
+  floorsEl.innerHTML = ''; liftFloorBtns = [];
+  for (let f = 0; f < 14; f++) {
+    const btn = document.createElement('button');
+    btn.className = 'lift-floor'; btn.textContent = String(f + 1);
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); const b = liftBuilding(); if (!b) return;
+      if (b.isRiding) { b.elevator.pressCar(f); ui.toast(`电梯去 ${f + 1} 层`); }
+      else { b.elevator.pressHall(b.playerFloor(player.y)); ui.toast('先呼梯，进轿厢再选层'); }
+    });
+    floorsEl.appendChild(btn); liftFloorBtns.push(btn);
+  }
+  liftPanel.classList.add('hide');
+}
+function refreshLiftPanel(force = false): void {
+  if (!liftPanel) return;
+  const b = liftBuilding();
+  const offer = activeBuilding() ? null : world.activation.nearestOffer(player.x, player.z);
+  const show = !!b || !!offer;
+  const el = b?.elevator;
+  const key = `${show}|${b?.lot.id ?? ''}|${b?.mode ?? ''}|${offer?.lot.id ?? ''}|${el?.displayFloor() ?? -1}|${el?.status ?? ''}|${el?.doorState ?? ''}|${b?.isRiding ?? false}|${b ? b.playerFloor(player.y) : -1}`;
+  if (!force && key === liftKey) return;
+  liftKey = key;
+  liftPanel.classList.toggle('hide', !show);
+  if (!show) return;
+  if (b && el) {
+    const st = el.status !== 'ok' ? (el.status === 'jammed' ? '卡梯' : el.status === 'falling' ? '坠落中' : el.status === 'detached' ? '随楼脱离' : '已坠毁')
+      : el.doorState === 'open' ? '门开' : el.doorState === 'closed' && el.v !== 0 ? '运行中' : '待命';
+    liftStatus.textContent = `${b.lot.name} · 电梯 ${el.displayFloor() + 1} 层 · ${st}`;
+    liftCall.style.display = b.isRiding ? 'none' : '';
+    liftFloorBtns.forEach((btn, f) => {
+      btn.style.display = f < b.layout.stories ? '' : 'none';
+      btn.classList.toggle('active', !!(el.car[f] || el.hall[f]));
+    });
+  } else if (offer) {
+    liftStatus.textContent = offer.lot.name;
+    liftCall.style.display = 'none';
+    liftFloorBtns.forEach(btn => { btn.style.display = 'none'; });
+  }
+  const act = activeBuilding();
+  liftTask.style.display = (act || offer) ? '' : 'none';
+  liftTask.textContent = act ? '完成任务' : '接拆除任务';
+}
 
 /* ───────────────────────── 局生命周期 ───────────────────────── */
 function newGame(): void {
-  building = new Building(kit.scene, fx, tier, hooks, mats);
-  mech.reset(building);
   const sp = CONFIG.world.spawn;
   player.teleport(sp.x, heightAt(sp.x, sp.z), sp.z);
   player.yaw = 0; player.pitch = 0;
+  world.prewarm(player.x, player.z);
   setXray(false); setTool(0);
   mood = moodShown = shake = 0; simAcc = 0; kit.setMood(0);
   perf.collapseActive = false;
-  mech.update(0, player, building);
   refreshChargeUi();
+  refreshLiftPanel(true);
 }
 function restart(): void {
-  building.dispose();
+  for (const l of world.plan.lots) if (l.archetype) world.activation.reset(l.id);
   newGame();
   ui.toast('已重开');
 }
@@ -185,7 +248,7 @@ function applyTier(name: TierName): void {
   if (name !== tierName && perf.collapseActive) perf.markTierChanged();
   tierName = name; tier = CONFIG.tiers[name];
   kit.applyTier(tier); kit.setIBL(tier.envMap); mats.setIBL(tier.envMap); fx.dust.setCapacity(tier.dust); fx.bits.setCapacity(tier.bits);
-  if (building) building.setTier(tier);
+  if (world) world.setTier(tier);
   resize();
   ui.setQuality(tier.label, tierAuto);
   graceUntil = performance.now() + CONFIG.quality.graceSec * 1000; qFrames = 0; qT0 = performance.now(); qStrikes = 0;
@@ -227,8 +290,10 @@ function frame(tNow: number): void {
   if (started) {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
-    mech.update(dt, player, building);
-    player.update(dt, input.move.x, input.move.y, input.sprint, walkEnv);
+    player.update(dt, input.move.x, input.move.y, input.sprint, world.walk);
+    const evac = world.evacuateCheck(player.x, player.z);
+    if (evac) { const s = world.safeSpot(player.x, player.z); player.teleport(s.x, s.y, s.z); ui.toast(evac, 3000); }
+    refreshLiftPanel();
     if ((input.useHeld || ui.useHeld) && tool === 0) useTool();          // 按住连击锤
   }
   shake = Math.max(0, shake - dt * CONFIG.look.shakeDecay * (0.35 + shake));
@@ -243,11 +308,11 @@ function frame(tNow: number): void {
   let steps = 0, solverMs = 0, physMs = 0; lagging = false;
   while (acc >= DT) {
     if (steps >= tier.maxSubSteps) { acc = 0; lagging = true; break; }   // 补不动：放弃积压，模拟变慢
-    const t = building.stepSim(DT);
+    const t = world.stepSim(DT, player.x, player.y, player.z);
     solverMs += t.solver; physMs += t.physics;
     if (perf.collapseActive) {
-      perf.physSample(t.physics, building.stats().bodies);
-      collapseT += DT; quiet = building.isActive() ? 0 : quiet + DT;
+      perf.physSample(t.physics, activeBuilding()?.stats().bodies ?? 0);
+      collapseT += DT; quiet = activeBuilding()?.isActive() ? 0 : quiet + DT;
       if ((quiet >= CONFIG.sim.settleSeconds && collapseT > 1.5) || collapseT > CONFIG.sim.collapseTimeout) {
         const rep = perf.endCollapse(tier.label);
         if (rep) ui.toast(`坍塌结束 · P95 ${rep.p95.toFixed(1)}ms · 最大 ${rep.max.toFixed(1)}ms`, 3600);
@@ -260,10 +325,11 @@ function frame(tNow: number): void {
 
   /* 3) 刚体 → 网格；悬停瞄准 */
   const s0 = performance.now();
-  building.syncVisuals(dt);
+  world.update(player.x, player.z, cam.position.x, cam.position.z, moodShown);
+  world.syncVisuals(dt);
   if (started && !xray && (++hoverTick & 1) === 0) {
-    aimRay(); const p = building.pick(aimO, aimD, CONFIG.tools.reach);
-    building.setHover(p ? p.node : -1); ui.setCrosshair(!!p);
+    aimRay(); const b = activeBuilding(); const p = b?.pick(aimO, aimD, CONFIG.tools.reach) ?? null;
+    b?.setHover(p ? p.node : -1); ui.setCrosshair(!!p);
   }
   fx.dust.update(); fx.bits.update(dt); fx.flash.update(dt);
   perf.setStage('sync', performance.now() - s0);
@@ -290,7 +356,7 @@ function frame(tNow: number): void {
   chargeUiT -= dt;
   if (chargeUiT <= 0) { refreshChargeUi(); chargeUiT = 0.25; }
   autoQuality(tNow);
-  const st = building.stats(), live = perf.collapseLive();
+  const st = activeBuilding()?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
   ui.updateStats({
     tierLabel: tier.label, auto: tierAuto, dpr, res: `${Math.round(renderer.domElement.clientWidth * dpr)}×${Math.round(renderer.domElement.clientHeight * dpr)}`,
     win: perf.window(),
@@ -341,13 +407,13 @@ async function boot(): Promise<void> {
   kit = createSceneKit(renderer, tier, foot);
   kit.captureEnv(renderer);   // 天空 IBL：玻璃/金属反射这片天（低档自动跳过）
   mats = new MaterialKit(tier);
-  mech = new Mech(mats, m => ui.toast(m));
-  kit.scene.add(mech.group);
   vm = new ViewModel();
   const maxT = CONFIG.tiers.high;
   fx = { dust: new DustSystem(maxT.dust, tier.dust), bits: new Bits(maxT.bits, tier.bits), flash: new Flashes() };
   kit.scene.add(fx.dust.mesh, fx.bits.mesh, fx.flash.group);
-  kit.scene.add(createWorldView().group);   // 海岛地形/海面/CBD 楼群/道路（静态）
+  physics = new PhysicsWorld();
+  world = new IslandWorld({ scene: kit.scene, fx, tier, hooks, physics, mats });   // 地形/海水/楼群/激活制/扶梯连廊
+  initLiftPanel();
 
   input = new Input(canvas, $('touch-layer'), { base: $('joy-base'), knob: $('joy-knob') }, {
     onModeChange: m => ui.setMode(m),
@@ -368,7 +434,7 @@ async function boot(): Promise<void> {
   addEventListener('orientationchange', () => setTimeout(resize, 250));
   document.addEventListener('visibilitychange', () => { skipFrame = true; });
 
-  (window as unknown as { __ruin: unknown }).__ruin = { player, mech: () => mech, building: () => building };
+  (window as unknown as { __ruin: unknown }).__ruin = { player, world: () => world, building: () => activeBuilding() };
   ui.setLoading(null);
   ui.showStart(true);
   requestAnimationFrame(frame);
