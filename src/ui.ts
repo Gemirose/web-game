@@ -20,7 +20,20 @@ export interface UICallbacks {
   onHoldProgress(p: number): void;
   onStart(): void;
   onData(): void;
+  onAction(): void;
+  onMap(): void;
+  onTravel(id: string): void;
+  onElevFloor(f: number): void;
+  onElevDoor(open: boolean): void;
 }
+
+export interface MapData {
+  dest: { id: string; name: string; x: number; z: number }[];
+  lots: { x: number; z: number; w: number; d: number; zone: string }[];
+  player: { x: number; z: number; yaw: number };
+  height(x: number, z: number): number;
+}
+export interface ElevView { floors: number; car: boolean[]; current: number; dir: number; status: string; door: number }
 
 export interface StatsView {
   tierLabel: string; auto: boolean; dpr: number; res: string;
@@ -28,6 +41,7 @@ export interface StatsView {
   cpu: { solver: number; physics: number; sync: number; render: number; total: number; max: number };
   bodies: number; cap: number; awake: number; draws: number; tris: number;
   live: Pctl | null; last: CollapseReport | null; phase: string; lag: boolean;
+  extra: string;
 }
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string): T => {
@@ -48,6 +62,9 @@ export class UI {
   private holdRaf = 0; private holdStart = 0; private holding = false;
   private tools: HTMLElement[] = [$('tool-0'), $('tool-1')];
   private boom = $('tool-boom');
+  private mapCanvas = $<HTMLCanvasElement>('map-canvas');
+  private mapData: MapData | null = null; private mapBg: HTMLCanvasElement | null = null;
+  private elevBuilt = 0; private elevBtns: HTMLElement[] = [];
 
   constructor(private cb: UICallbacks) {
     /* 工具栏 */
@@ -80,6 +97,12 @@ export class UI {
       catch { try { document.execCommand('copy'); this.toast('已复制'); } catch { this.toast('请长按文本手动复制'); } }
     });
     $('btn-start').addEventListener('pointerup', e => { e.preventDefault(); cb.onStart(); });
+    $('btn-act').addEventListener('pointerdown', e => { e.preventDefault(); cb.onAction(); });
+    $('btn-map').addEventListener('pointerdown', e => { e.preventDefault(); cb.onMap(); });
+    $('btn-map-close').addEventListener('pointerdown', () => $('overlay-map').classList.remove('show'));
+    $('elev-open').addEventListener('pointerdown', e => { e.preventDefault(); cb.onElevDoor(true); });
+    $('elev-close').addEventListener('pointerdown', e => { e.preventDefault(); cb.onElevDoor(false); });
+    this.mapCanvas.addEventListener('pointerdown', e => this.onMapTap(e));
   }
 
   /* ───────────── 状态显示 ───────────── */
@@ -110,6 +133,78 @@ export class UI {
   fatal(msg: string): void { $('fatal-text').textContent = msg; $('fatal').classList.add('show'); }
   showData(text: string): void { $<HTMLTextAreaElement>('data-text').value = text; $('overlay-data').classList.add('show'); }
   toggleStats(): void { this.statsEl.classList.toggle('collapsed'); }
+
+  /* ───────────── 情境交互键 / 任务提示 ───────────── */
+  setAction(label: string | null): void {
+    const b = $('btn-act');
+    if (label === null) { b.classList.add('hide'); return; }
+    b.classList.remove('hide'); if (b.dataset.l !== label) { b.dataset.l = label; $('act-label').textContent = label; }
+  }
+
+  /* ───────────── 电梯选层面板（玩家在轿厢里时显示） ───────────── */
+  updateElevator(v: ElevView | null): void {
+    const p = $('elev-panel');
+    if (!v) { p.classList.remove('show'); return; }
+    if (this.elevBuilt !== v.floors) {                       // 楼层数变了（换了一栋楼）才重建按钮
+      const grid = $('elev-grid'); grid.textContent = ''; this.elevBtns = [];
+      for (let f = v.floors - 1; f >= 0; f--) {              // 高层在上，和真实面板一致
+        const b = document.createElement('button'); b.textContent = String(f + 1); b.className = 'ebtn';
+        b.addEventListener('pointerdown', e => { e.preventDefault(); this.cb.onElevFloor(f); });
+        grid.appendChild(b); this.elevBtns[f] = b;
+      }
+      this.elevBuilt = v.floors;
+    }
+    p.classList.add('show');
+    this.elevBtns.forEach((b, f) => { b.classList.toggle('lit', v.car[f]); b.classList.toggle('here', f === v.current); });
+    $('elev-disp').textContent = v.status === 'ok' ? `${v.current + 1}${v.dir > 0 ? ' ▲' : v.dir < 0 ? ' ▼' : ''}` : '故障';
+    $('elev-disp').classList.toggle('bad', v.status !== 'ok');
+  }
+
+  /* ───────────── 地图 / 快速旅行 ───────────── */
+  showMap(d: MapData): void {
+    this.mapData = d;
+    const c = this.mapCanvas, W = c.width, H = c.height;
+    if (!this.mapBg) {                                       // 底图（海/沙/草/台地）只画一次
+      const bg = document.createElement('canvas'); bg.width = W; bg.height = H;
+      const x = bg.getContext('2d')!, img = x.createImageData(W, H);
+      for (let j = 0; j < H; j++) for (let i = 0; i < W; i++) {
+        const wx = -700 + (i / W) * 1400, wz = -700 + (j / H) * 1200, h = d.height(wx, wz), k = (j * W + i) * 4;
+        let r = 14, g = 54, b = 82;                                                  // 深海
+        if (h > -14) { r = 30; g = 98; b = 118; }                                    // 浅海
+        if (h > -1.6) { r = 202; g = 186; b = 140; }                                 // 沙滩
+        if (h > 1.8) { r = 86 + h * 1.2; g = 122 + h; b = 84; }                      // 草地/丘陵
+        if (h === 0 && Math.abs(wx) < 300 && wz > -400 && wz < 170) { r = 52; g = 62; b = 70; }   // CBD 台地
+        img.data[k] = r; img.data[k + 1] = g; img.data[k + 2] = b; img.data[k + 3] = 255;
+      }
+      x.putImageData(img, 0, 0); this.mapBg = bg;
+    }
+    this.drawMap();
+    const list = $('map-list'); list.textContent = '';
+    for (const t of d.dest) {
+      const b = document.createElement('button'); b.className = 'chipbtn'; b.textContent = t.name;
+      b.addEventListener('pointerdown', e => { e.preventDefault(); this.cb.onTravel(t.id); });
+      list.appendChild(b);
+    }
+    $('overlay-map').classList.add('show');
+  }
+  private drawMap(): void {
+    const d = this.mapData!, c = this.mapCanvas, x = c.getContext('2d')!, W = c.width, H = c.height;
+    const sx = (wx: number) => ((wx + 700) / 1400) * W, sz = (wz: number) => ((wz + 700) / 1200) * H;
+    x.drawImage(this.mapBg!, 0, 0);
+    for (const l of d.lots) { x.fillStyle = l.zone === 'cbd' ? '#b9dce6' : l.zone === 'residential' ? '#d8cfc0' : l.zone === 'mall' ? '#e6c88a' : l.zone === 'port' ? '#9aa6ab' : '#cdb59b'; x.fillRect(sx(l.x - l.w / 2), sz(l.z - l.d / 2), Math.max(1.5, (l.w / 1400) * W), Math.max(1.5, (l.d / 1200) * H)); }
+    x.fillStyle = '#f0c15a'; for (const t of d.dest) { x.beginPath(); x.arc(sx(t.x), sz(t.z), 4, 0, 6.283); x.fill(); }
+    x.save(); x.translate(sx(d.player.x), sz(d.player.z)); x.rotate(-d.player.yaw); x.fillStyle = '#7fd6e0'; x.strokeStyle = '#06141a'; x.lineWidth = 2;
+    x.beginPath(); x.moveTo(0, -8); x.lineTo(6, 7); x.lineTo(0, 3); x.lineTo(-6, 7); x.closePath(); x.stroke(); x.fill(); x.restore();
+  }
+  private onMapTap(e: PointerEvent): void {
+    if (!this.mapData) return;
+    const r = this.mapCanvas.getBoundingClientRect(), W = this.mapCanvas.width, H = this.mapCanvas.height;
+    const px = ((e.clientX - r.left) / r.width) * W, pz = ((e.clientY - r.top) / r.height) * H;
+    let best: string | null = null, bd = 28 * (W / r.width);
+    for (const t of this.mapData.dest) { const dx = ((t.x + 700) / 1400) * W - px, dz = ((t.z + 700) / 1200) * H - pz, d = Math.hypot(dx, dz); if (d < bd) { bd = d; best = t.id; } }
+    if (best) this.cb.onTravel(best);
+  }
+  hideMap(): void { $('overlay-map').classList.remove('show'); }
 
   /* ───────────── 长按引爆 ───────────── */
   startDetonateHold(): void {
@@ -149,6 +244,7 @@ export class UI {
       L.push(`■ 上次坍塌 ${k.seconds.toFixed(1)}s  间隔 avg ${f1(k.avg)}  P95 ${f1(k.p95)}  max ${f1(k.max)} ms`);
       L.push(`   物理步 P95 ${f1(k.physP95)}  max ${f1(k.physMax)} ms  峰值刚体 ${k.peakBodies}  档位 ${k.tier}${k.tierChanged ? ' ⚠期间换档' : ''}`);
     } else if (!v.live) L.push('□ 还没有坍塌数据：布雷 → 长按引爆');
+    L.push(v.extra);
     this.statsText.textContent = L.join('\n');
   }
 }

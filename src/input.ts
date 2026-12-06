@@ -2,7 +2,7 @@
  * input.ts — 桌面与手机合一的输入层
  *
  * 桌面：WASD/方向键移动，Shift 奔跑，点击画布锁定鼠标后鼠标看，左键/空格使用工具，
- *       1/2 切换工具，滚轮循环，长按 F 引爆，X 结构透视，T 切延时，G 显示/隐藏数据面板。
+ *       1/2 切换工具，滚轮循环，长按 F 引爆，X 结构透视，T 切延时，G 显示/隐藏数据面板，E 电梯交互，M 地图。
  * 手机：屏幕左侧任意位置按下 = 浮动摇杆（推到底自动奔跑）；屏幕右侧拖动 = 视角；
  *       大按钮（使用/工具栏/引爆）是 ui.ts 里的 DOM 按钮，与这里互不干扰（多指同时操作）。
  *
@@ -22,6 +22,8 @@ export interface InputHooks {
   onCycleDelay(): void;
   onDetonate(down: boolean): void;
   onToggleStats(): void;
+  onAction(): void;
+  onMap(): void;
   onLockChange(locked: boolean): void;
 }
 
@@ -146,6 +148,8 @@ export class Input {
         case 'KeyX': hooks.onXray(); break;
         case 'KeyT': hooks.onCycleDelay(); break;
         case 'KeyG': hooks.onToggleStats(); break;
+        case 'KeyE': hooks.onAction(); break;
+        case 'KeyM': hooks.onMap(); break;
         case 'KeyF': hooks.onDetonate(true); break;
         case 'Space': this.useHeld = true; hooks.onUse(); e.preventDefault(); break;
       }

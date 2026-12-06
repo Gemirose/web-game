@@ -20,12 +20,14 @@ import { heightAt } from './world/island.js';
 import { IslandWorld } from './world/world.js';
 import { PhysicsWorld } from './physics.js';
 import { Input } from './input.js';
+import { findInteraction, type Interaction } from './interact.js';
 import { UI, type ToolId } from './ui.js';
 import { Perf } from './perf.js';
 import { MaterialKit } from './materials.js';
 
 const DT = CONFIG.sim.dt;
 const $ = (id: string) => document.getElementById(id)!;
+const nextTick = () => new Promise<void>(r => setTimeout(r, 0));
 
 /* ───────────────────────── 画质档位 ───────────────────────── */
 function pickInitialTier(): TierName {
@@ -56,7 +58,7 @@ const perf = new Perf();
 let tierName: TierName = pickInitialTier();
 let tierAuto = CONFIG.quality.initial === 'auto';
 let tier = CONFIG.tiers[tierName];
-let dpr = 1;
+let dpr = 1, resScale = 1;
 
 let tool: ToolId = 0;
 let delayIdx = 1;
@@ -68,7 +70,10 @@ let lagging = false;
 let simAcc = 0;                       // 固定步长累加器
 
 let lastT = 0, skipFrame = true;
-let hoverTick = 0, chargeUiT = 0;
+let hoverTick = 0, chargeUiT = 0, uiT = 0, interactT = 0;
+let drFrames = 0, drT0 = 0, drMs = 0;
+let interaction: Interaction | null = null;
+let ridingBuilding: Building | null = null;
 let collapseT = 0, quiet = 0;
 let qFrames = 0, qT0 = 0, qStrikes = 0, graceUntil = 0;
 
@@ -81,7 +86,6 @@ function aimRay(): void {
   aimD.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
 }
 
-const activeBuilding = (): Building | null => world.activation.active();
 const targetBuilding = (): Building | null => world.activation.nearest(player.x, player.z);
 
 function useTool(): void {
@@ -109,7 +113,7 @@ function useTool(): void {
 }
 
 function setTool(t: ToolId): void { tool = t; ui.setTool(t); vm.setTool(t); }
-function setXray(on: boolean): void { xray = on; targetBuilding()?.setXray(on); ui.setXray(on); }
+function setXray(on: boolean): void { xray = on; for (const b of world.activation.all()) b.setXray(on); ui.setXray(on); }
 function cycleDelay(): void { delayIdx = (delayIdx + 1) % CONFIG.tools.delays.length; refreshChargeUi(); ui.toast(`新装药延时 ${CONFIG.tools.delays[delayIdx].toFixed(1)} 秒`); }
 function refreshChargeUi(): void { const b = targetBuilding(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
 
@@ -140,83 +144,37 @@ const hooks: BuildingHooks = {
   },
   onToast: m => ui.toast(m),
   onCabinDetached: () => ui.toast('电梯随楼体脱离'),
-  onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, Math.min(1.2, sp * 0.05)); ui.toast('电梯坠毁'); },
+  onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, Math.min(1.2, Math.max(0.55, sp * 0.05))); fx.dust.emit(x, y + 0.6, z, Math.round(40 * (tier.dust / 1400)), { speed: 4, size: 2.4, life: 5 }); ui.toast(`电梯坠毁（撞击 ${sp.toFixed(0)} m/s）`, 2600); },
 };
 
 
 
-/* ───────────────────────── 电梯面板 + 拆除任务（DOM 在 index.html 的 lift-panel） ───────────────────────── */
-let liftPanel: HTMLElement, liftStatus: HTMLElement, liftCall: HTMLButtonElement, liftTask: HTMLButtonElement;
-let liftFloorBtns: HTMLButtonElement[] = [];
-let liftKey = '';
-function liftBuilding(): Building | null { return world.buildingAt(player.x, player.z, 6); }
-function initLiftPanel(): void {
-  liftPanel = document.getElementById('lift-panel')!;
-  liftStatus = document.getElementById('lift-status')!;
-  liftCall = document.getElementById('lift-call') as HTMLButtonElement;
-  liftTask = document.createElement('button');
-  liftTask.id = 'lift-task'; liftTask.textContent = '接拆除任务';
-  liftPanel.appendChild(liftTask);
-  liftCall.addEventListener('pointerdown', e => {
-    e.preventDefault(); const b = liftBuilding(); if (!b) return;
-    b.elevator.pressHall(b.playerFloor(player.y)); ui.toast(`已呼梯 · ${b.playerFloor(player.y) + 1} 层`);
-  });
-  liftTask.addEventListener('pointerdown', e => {
-    e.preventDefault();
-    const act = activeBuilding();
-    if (act) { // 已激活：完成任务 → 废墟固化
-      if (world.activation.finishActive()) { ui.toast('任务完成 · 废墟留在原地'); refreshChargeUi(); }
-      return;
-    }
-    const offer = world.activation.nearestOffer(player.x, player.z);
-    if (!offer) return;
-    const r = world.activation.activate(offer.lot.id);
-    if (r === 'ok') { ui.toast(`已接任务 · ${offer.lot.name}（可锤可布雷）`, 3000); refreshChargeUi(); }
-    else if (r === 'busy') ui.toast('已有进行中的拆除任务');
-  });
-  const floorsEl = document.getElementById('lift-floors')!;
-  floorsEl.innerHTML = ''; liftFloorBtns = [];
-  for (let f = 0; f < 14; f++) {
-    const btn = document.createElement('button');
-    btn.className = 'lift-floor'; btn.textContent = String(f + 1);
-    btn.addEventListener('pointerdown', e => {
-      e.preventDefault(); const b = liftBuilding(); if (!b) return;
-      if (b.isRiding) { b.elevator.pressCar(f); ui.toast(`电梯去 ${f + 1} 层`); }
-      else { b.elevator.pressHall(b.playerFloor(player.y)); ui.toast('先呼梯，进轿厢再选层'); }
-    });
-    floorsEl.appendChild(btn); liftFloorBtns.push(btn);
-  }
-  liftPanel.classList.add('hide');
+/* ───────────────────────── 电梯交互 / 地图 / 快速旅行 ───────────────────────── */
+function computeInteraction(): Interaction | null {
+  aimRay();
+  return findInteraction({ world, player, aim: aimD, eye: aimO, toast: m => ui.toast(m) });
 }
-function refreshLiftPanel(force = false): void {
-  if (!liftPanel) return;
-  const b = liftBuilding();
-  const offer = null;
-  const nearLift = !!b && (b.isRiding || (Math.hypot(player.x - b.panelPos.x, player.z - b.panelPos.z) < 2.6 && Math.abs(player.y - b.elevator.y) < 2.2));
-  const show = nearLift;
-  const el = b?.elevator;
-  const key = `${show}|${nearLift}|${b?.lot.id ?? ''}|${b?.mode ?? ''}|${offer?.lot.id ?? ''}|${el?.displayFloor() ?? -1}|${el?.status ?? ''}|${el?.doorState ?? ''}|${b?.isRiding ?? false}|${b ? b.playerFloor(player.y) : -1}`;
-  if (!force && key === liftKey) return;
-  liftKey = key;
-  liftPanel.classList.toggle('hide', !show);
-  if (!show) return;
-  if (b && el) {
-    const st = el.status !== 'ok' ? (el.status === 'jammed' ? '卡梯' : el.status === 'falling' ? '坠落中' : el.status === 'detached' ? '随楼脱离' : '已坠毁')
-      : el.doorState === 'open' ? '门开' : el.doorState === 'closed' && el.v !== 0 ? '运行中' : '待命';
-    liftStatus.textContent = `${b.lot.name} · 电梯 ${el.displayFloor() + 1} 层 · ${st}`;
-    liftCall.style.display = nearLift && !b.isRiding ? '' : 'none';
-    liftFloorBtns.forEach((btn, f) => {
-      btn.style.display = b.isRiding && f < b.layout.stories ? '' : 'none';
-      btn.classList.toggle('active', !!(el.car[f] || el.hall[f]));
-    });
-  } else if (offer) {
-    liftStatus.textContent = offer.lot.name;
-    liftCall.style.display = 'none';
-    liftFloorBtns.forEach(btn => { btn.style.display = 'none'; });
-  }
-  const act = activeBuilding();
-  liftTask.style.display = 'none';
-  liftTask.textContent = act ? '完成任务' : '接拆除任务';
+function doAction(): void { interaction = computeInteraction(); interaction?.run(); }
+function openMap(): void {
+  ui.showMap({
+    dest: world.destinations.map(d => ({ ...d, name: d.name.replace(/^任务 · /, '') })),
+    lots: world.plan.lots.map(l => ({ x: l.x, z: l.z, w: l.w, d: l.d, zone: l.zone })),
+    player: { x: player.x, z: player.z, yaw: player.yaw }, height: (x, z) => world.sampleHeight(x, z),
+  });
+}
+function travel(id: string): void {
+  const d = world.destinations.find(x => x.id === id); if (!d) return;
+  player.teleport(d.x, Math.max(0, world.sampleHeight(d.x, d.z)), d.z);
+  player.yaw = 0; player.pitch = 0;
+  world.prewarm(d.x, d.z);
+  ui.hideMap(); ui.toast(`已到达：${d.name.replace(/^任务 · /, '')}`);
+}
+function updateElevatorHud(): void {
+  ridingBuilding = null;
+  for (const b of world.activation.all()) if (b.isRiding) { ridingBuilding = b; break; }
+  if (!ridingBuilding) { ui.updateElevator(null); return; }
+  const e = ridingBuilding.elevator;
+  ui.updateElevator({ floors: e.floors, car: e.car, current: e.displayFloor(), dir: e.dir, status: e.status, door: e.door });
 }
 
 /* ───────────────────────── 局生命周期 ───────────────────────── */
@@ -228,8 +186,9 @@ function newGame(): void {
   setXray(false); setTool(0);
   mood = moodShown = shake = 0; simAcc = 0; kit.setMood(0);
   perf.collapseActive = false;
+  interaction = null; ridingBuilding = null;
+  ui.setAction(null); ui.updateElevator(null);
   refreshChargeUi();
-  refreshLiftPanel(true);
 }
 function restart(): void {
   for (const l of world.plan.lots) if (l.archetype) world.activation.reset(l.id);
@@ -241,7 +200,7 @@ function restart(): void {
 function resize(): void {
   const c = renderer.domElement;
   const w = Math.max(1, c.clientWidth), h = Math.max(1, c.clientHeight);     // 以画布实际 CSS 尺寸为准，避免 iOS 地址栏伸缩造成拉伸
-  dpr = Math.min(devicePixelRatio || 1, tier.dprMax);
+  dpr = Math.min(devicePixelRatio || 1, tier.dprMax) * resScale;
   renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
   kit.resize(w, h);
 }
@@ -250,9 +209,9 @@ function applyTier(name: TierName): void {
   tierName = name; tier = CONFIG.tiers[name];
   kit.applyTier(tier); kit.setIBL(tier.envMap); mats.setIBL(tier.envMap); fx.dust.setCapacity(tier.dust); fx.bits.setCapacity(tier.bits);
   if (world) world.setTier(tier);
-  resize();
+  resScale = 1; resize();
   ui.setQuality(tier.label, tierAuto);
-  graceUntil = performance.now() + CONFIG.quality.graceSec * 1000; qFrames = 0; qT0 = performance.now(); qStrikes = 0;
+  graceUntil = performance.now() + CONFIG.quality.graceSec * 1000; qFrames = 0; qT0 = performance.now(); qStrikes = 0; drFrames = 0; drT0 = performance.now(); drMs = 0;
 }
 function cycleQuality(): void {
   const order: (TierName | 'auto')[] = ['auto', 'high', 'mid', 'low'];
@@ -261,22 +220,29 @@ function cycleQuality(): void {
   if (next === 'auto') { tierAuto = true; applyTier(tierName); ui.toast('画质：自动（只降不升）'); }
   else { tierAuto = false; applyTier(next); ui.toast(`画质：${CONFIG.tiers[next].label}`); }
 }
-function autoQuality(now: number): void {
+function autoQuality(now: number, frameMs: number): void {
   const Q = CONFIG.quality;
+  if (perf.collapseActive || now < graceUntil || !started) { qFrames = 0; qT0 = now; drFrames = 0; drT0 = now; drMs = 0; return; }
+  if (tierAuto && Q.dynRes.enabled) {
+    drFrames++; drMs += frameMs;
+    if ((now - drT0) / 1000 >= Q.dynRes.evalSec) {
+      const avg = drMs / Math.max(1, drFrames); drFrames = 0; drMs = 0; drT0 = now;
+      if (avg > Q.dynRes.downMs && resScale > Q.dynRes.min) { resScale = Math.max(Q.dynRes.min, resScale - Q.dynRes.step); resize(); }
+      else if (avg < Q.dynRes.upMs && resScale < 1) { resScale = Math.min(1, resScale + Q.dynRes.step); resize(); }
+    }
+  }
   if (!tierAuto || !Q.autoDown) return;
-  if (perf.collapseActive || now < graceUntil || !started) { qFrames = 0; qT0 = now; return; }   // 坍塌测量期间与开局/切档后不评估
   qFrames++;
   const el = (now - qT0) / 1000;
   if (el < Q.windowSec) return;
   const fps = qFrames / el;
   qFrames = 0; qT0 = now;
-  qStrikes = fps < Q.downFps ? qStrikes + 1 : 0;
+  qStrikes = fps < Q.downFps && resScale <= Q.dynRes.min + 1e-6 ? qStrikes + 1 : 0;
   if (qStrikes >= Q.strikes && tierName !== 'low') {
     const next: TierName = tierName === 'high' ? 'mid' : 'low';
     applyTier(next); ui.toast(`帧率偏低（${fps.toFixed(0)}），自动降到「${CONFIG.tiers[next].label}」档`, 2600);
   }
 }
-
 /* ───────────────────────── 主循环 ───────────────────────── */
 function frame(tNow: number): void {
   requestAnimationFrame(frame);
@@ -292,7 +258,6 @@ function frame(tNow: number): void {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
     player.update(dt, input.move.x, input.move.y, input.sprint, world.walk);
-    refreshLiftPanel();
     if ((input.useHeld || ui.useHeld) && tool === 0) useTool();          // 按住连击锤
   }
   shake = Math.max(0, shake - dt * CONFIG.look.shakeDecay * (0.35 + shake));
@@ -310,8 +275,8 @@ function frame(tNow: number): void {
     const t = world.stepSim(DT, player.x, player.y, player.z);
     solverMs += t.solver; physMs += t.physics;
     if (perf.collapseActive) {
-      perf.physSample(t.physics, activeBuilding()?.stats().bodies ?? 0);
-      collapseT += DT; quiet = activeBuilding()?.isActive() ? 0 : quiet + DT;
+      perf.physSample(t.physics, targetBuilding()?.stats().bodies ?? 0);
+      collapseT += DT; quiet = targetBuilding()?.isActive() ? 0 : quiet + DT;
       if ((quiet >= CONFIG.sim.settleSeconds && collapseT > 1.5) || collapseT > CONFIG.sim.collapseTimeout) {
         const rep = perf.endCollapse(tier.label);
         if (rep) ui.toast(`坍塌结束 · P95 ${rep.p95.toFixed(1)}ms · 最大 ${rep.max.toFixed(1)}ms`, 3600);
@@ -352,10 +317,14 @@ function frame(tNow: number): void {
   perf.cpuSample(performance.now() - cpu0);
 
   /* 6) 面板与自动降档 */
+  interactT -= dt;
+  if (started && interactT <= 0) { interactT = 0.12; interaction = computeInteraction(); ui.setAction(interaction ? interaction.label : null); }
+  uiT -= dt;
+  if (uiT <= 0) { uiT = 0.1; updateElevatorHud(); }
   chargeUiT -= dt;
   if (chargeUiT <= 0) { refreshChargeUi(); chargeUiT = 0.25; }
-  autoQuality(tNow);
-  const st = activeBuilding()?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
+  autoQuality(tNow, raw);
+  const st = targetBuilding()?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
   ui.updateStats({
     tierLabel: tier.label, auto: tierAuto, dpr, res: `${Math.round(renderer.domElement.clientWidth * dpr)}×${Math.round(renderer.domElement.clientHeight * dpr)}`,
     win: perf.window(),
@@ -363,6 +332,7 @@ function frame(tNow: number): void {
     bodies: st.bodies, cap: tier.activeBodies, awake: st.awake,
     draws: renderer.info.render.calls, tris: renderer.info.render.triangles,
     live, last: perf.lastCollapse, phase: `${collapseT.toFixed(1)}s`, lag: lagging,
+    extra: `世界 地形块 ${world.terrain.chunkCount} · 实景楼 ${world.activation.all().length} 栋默认可拆 · 分辨率×${resScale.toFixed(2)}`,
   });
 }
 
@@ -379,11 +349,14 @@ async function boot(): Promise<void> {
     onDetonate: () => detonate(),
     onHoldProgress: p => vm?.setHold(p),
     onStart: () => { started = true; ui.showStart(false); input.requestLock(); skipFrame = true; },
+    onAction: () => doAction(), onMap: () => openMap(), onTravel: id => travel(id),
+    onElevFloor: f => ridingBuilding?.elevator.pressCar(f),
+    onElevDoor: open => { if (open) ridingBuilding?.elevator.pressOpen(); else ridingBuilding?.elevator.pressClose(); },
     onData: () => {
       const gl = renderer.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
       ui.showData(perf.report({
-        '档位': `${tier.label}${tierAuto ? '(自动)' : ''}`, 'DPR上限': tier.dprMax, '实际DPR': dpr.toFixed(2),
-        '活跃刚体上限': tier.activeBodies, '最大补步数': tier.maxSubSteps,
+        '档位': `${tier.label}${tierAuto ? '(自动)' : ''}`, 'DPR上限': tier.dprMax, '分辨率缩放': resScale.toFixed(2), '实际DPR': dpr.toFixed(2),
+        '活跃刚体上限': tier.activeBodies, '最大补步数': tier.maxSubSteps, '地形可见距离': tier.viewDist, 'IBL': tier.envMap ? 'on' : 'off',
         '渲染器': ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'n/a',
         '求解器 designSF': CONFIG.solver.designSF,
       }));
@@ -392,27 +365,32 @@ async function boot(): Promise<void> {
   window.addEventListener('error', e => ui.fatal(`${e.message}\n${e.filename ?? ''}:${e.lineno ?? ''}`));
   window.addEventListener('unhandledrejection', e => ui.fatal(`未处理的异步错误：${String((e.reason && e.reason.stack) || e.reason)}`));
 
-  ui.setLoading('加载物理引擎…');
+  ui.setLoading('加载物理引擎…'); await nextTick();
   await RAPIER.init();
 
-  ui.setLoading('构建场景…');
+  ui.setLoading('初始化渲染…'); await nextTick();
   const canvas = $('gl') as HTMLCanvasElement;
   renderer = new THREE.WebGLRenderer({ canvas, antialias: tier.antialias, powerPreference: 'high-performance', alpha: false, stencil: false });
   renderer.info.autoReset = false;
   renderer.autoClear = false;
+  renderer.debug.checkShaderErrors = true;
+  renderer.debug.onShaderError = (gl, program) => {
+    try { localStorage.setItem('ruin.noPatch', '1'); } catch { /* ignore */ }
+    ui.fatal(`着色器编译失败，已关闭材质补丁，请刷新重试。\n${String(gl.getProgramInfoLog(program)).slice(0, 600)}`);
+  };
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ui.fatal('图形上下文丢失（多半是内存不足）。请刷新页面；在手机上可先把画质降到「低」。'); });
 
   const foot = buildLayout().footprint;
   kit = createSceneKit(renderer, tier, foot);
-  kit.captureEnv(renderer);   // 天空 IBL：玻璃/金属反射这片天（低档自动跳过）
+  try { kit.captureEnv(renderer); } catch (e) { console.warn('IBL 捕获失败，退回半球光', e); }   // 天空 IBL：玻璃/金属反射这片天（低档自动跳过）
   mats = new MaterialKit(tier);
   vm = new ViewModel();
   const maxT = CONFIG.tiers.high;
   fx = { dust: new DustSystem(maxT.dust, tier.dust), bits: new Bits(maxT.bits, tier.bits), flash: new Flashes() };
   kit.scene.add(fx.dust.mesh, fx.bits.mesh, fx.flash.group);
+  ui.setLoading('生成海岛与城市…'); await nextTick();
   physics = new PhysicsWorld();
-  world = new IslandWorld({ scene: kit.scene, fx, tier, hooks, physics, mats });   // 地形/海水/楼群/激活制/扶梯连廊
-  initLiftPanel();
+  world = new IslandWorld({ scene: kit.scene, fx, tier, hooks, physics, mats });   // 地形/海水/楼群/实景楼/扶梯连廊
 
   input = new Input(canvas, $('touch-layer'), { base: $('joy-base'), knob: $('joy-knob') }, {
     onModeChange: m => ui.setMode(m),
@@ -423,6 +401,7 @@ async function boot(): Promise<void> {
     onCycleDelay: () => cycleDelay(),
     onDetonate: down => (down ? ui.startDetonateHold() : ui.stopDetonateHold()),
     onToggleStats: () => ui.toggleStats(),
+    onAction: () => doAction(), onMap: () => openMap(),
     onLockChange: locked => { ui.setLocked(locked); if (started && !locked && input.mode === 'desktop') ui.toast('点击画面重新锁定鼠标'); },
   });
   ui.setMode(input.mode);
@@ -433,7 +412,7 @@ async function boot(): Promise<void> {
   addEventListener('orientationchange', () => setTimeout(resize, 250));
   document.addEventListener('visibilitychange', () => { skipFrame = true; });
 
-  (window as unknown as { __ruin: unknown }).__ruin = { player, world: () => world, building: () => activeBuilding() };
+  (window as unknown as { __ruin: unknown }).__ruin = { player, world: () => world, building: () => targetBuilding() };
   ui.setLoading(null);
   ui.showStart(true);
   requestAnimationFrame(frame);
