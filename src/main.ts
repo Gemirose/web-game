@@ -192,9 +192,10 @@ function refreshLiftPanel(force = false): void {
   if (!liftPanel) return;
   const b = liftBuilding();
   const offer = activeBuilding() ? null : world.activation.nearestOffer(player.x, player.z);
-  const show = !!b || !!offer;
+  const nearLift = !!b && (b.isRiding || (Math.hypot(player.x - b.panelPos.x, player.z - b.panelPos.z) < 2.6 && Math.abs(player.y - b.elevator.y) < 2.2));
+  const show = nearLift || !!offer || !!activeBuilding();
   const el = b?.elevator;
-  const key = `${show}|${b?.lot.id ?? ''}|${b?.mode ?? ''}|${offer?.lot.id ?? ''}|${el?.displayFloor() ?? -1}|${el?.status ?? ''}|${el?.doorState ?? ''}|${b?.isRiding ?? false}|${b ? b.playerFloor(player.y) : -1}`;
+  const key = `${show}|${nearLift}|${b?.lot.id ?? ''}|${b?.mode ?? ''}|${offer?.lot.id ?? ''}|${el?.displayFloor() ?? -1}|${el?.status ?? ''}|${el?.doorState ?? ''}|${b?.isRiding ?? false}|${b ? b.playerFloor(player.y) : -1}`;
   if (!force && key === liftKey) return;
   liftKey = key;
   liftPanel.classList.toggle('hide', !show);
@@ -203,9 +204,9 @@ function refreshLiftPanel(force = false): void {
     const st = el.status !== 'ok' ? (el.status === 'jammed' ? '卡梯' : el.status === 'falling' ? '坠落中' : el.status === 'detached' ? '随楼脱离' : '已坠毁')
       : el.doorState === 'open' ? '门开' : el.doorState === 'closed' && el.v !== 0 ? '运行中' : '待命';
     liftStatus.textContent = `${b.lot.name} · 电梯 ${el.displayFloor() + 1} 层 · ${st}`;
-    liftCall.style.display = b.isRiding ? 'none' : '';
+    liftCall.style.display = nearLift && !b.isRiding ? '' : 'none';
     liftFloorBtns.forEach((btn, f) => {
-      btn.style.display = f < b.layout.stories ? '' : 'none';
+      btn.style.display = b.isRiding && f < b.layout.stories ? '' : 'none';
       btn.classList.toggle('active', !!(el.car[f] || el.hall[f]));
     });
   } else if (offer) {
