@@ -65,6 +65,8 @@ export class RigidBridge {
   readonly eq = new RAPIER.EventQueue(true);
   /** 粒子/尘埃特效钩子：节点永久消失时调用（渲染层在这里生成碎玻璃、扬尘） */
   onDebris?: (node: number) => void;
+  /** 新刚体块诞生（整块脱离 / 拆分出子块）时调用；parent 为 null 表示整块首次脱离。电梯轿厢靠它跟着结构块走 */
+  onChunk?: (c: Chunk, parent: Chunk | null) => void;
 
   private fixed: RAPIER.RigidBody;
   private nodeCol = new Map<number, RAPIER.Collider>();       // 节点 → 静态碰撞体
@@ -152,6 +154,7 @@ export class RigidBridge {
       chunk.handles.push(col.handle); this.handleChunk.set(col.handle, chunk);
     }
     this.chunks.set(id, chunk);
+    this.onChunk?.(chunk, parent);
     return chunk;
   }
 
@@ -191,17 +194,24 @@ export class RigidBridge {
   }
 
   /* ───────── 入口 2：每步物理 + 接触力事件 ───────── */
+  /** 单楼独立运行时用；开放世界里改用 PhysicsWorld.step()（共享一次 world.step） */
   step(): void {
     this.world.step(this.eq);
     this.eq.drainContactForceEvents((ev) => {
       this.onForce(ev.collider1(), ev.collider2(), ev.totalForceMagnitude());
     });
+    this.flush();
+  }
+
+  /** 处理本步累积的拆块请求与刚体预算回收 */
+  flush(): void {
     for (const [id, F] of this.pendingFracture) { const c = this.chunks.get(id); if (c) this.fracture(c, F); }
     this.pendingFracture.clear();
     this.reclaim();
   }
 
-  private onForce(a: number, b: number, F: number): void {
+  /** 由 PhysicsWorld 在事件分发时调用（多栋楼共享一个世界时，每个桥接层只认自己的碰撞体句柄） */
+  onForce(a: number, b: number, F: number): void {
     const cfg = this.cfg;
     for (const [x, y] of [[a, b], [b, a]] as const) {
       const ch = this.handleChunk.get(x);                     // x 是刚体块 → 够大的力就拆它（延迟到事件处理完）
@@ -289,5 +299,21 @@ export class RigidBridge {
   forEachChunk(cb: (c: Chunk, pos: V3, rot: Q4, sleeping: boolean) => void): void {
     for (const c of this.chunks.values()) cb(c, c.body.translation(), c.body.rotation(), c.body.isSleeping());
   }
+  /** 含已冻结的碎石块：烘焙成"废墟"时需要全部最终位姿 */
+  forEachChunkAll(cb: (c: Chunk, pos: V3, rot: Q4) => void): void {
+    for (const c of this.chunks.values()) cb(c, c.body.translation(), c.body.rotation());
+    for (const c of this.frozen.values()) cb(c, c.body.translation(), c.body.rotation());
+  }
+  getChunk(id: number): Chunk | undefined { return this.chunks.get(id) ?? this.frozen.get(id); }
   get activeBodies(): number { return this.chunks.size; }
+
+  /** 移除本楼在物理世界里的全部东西（静态碰撞体、动态/冻结块、固定刚体），用于"完成任务/重置" */
+  dispose(): void {
+    for (const c of this.nodeCol.values()) this.world.removeCollider(c, false);
+    this.nodeCol.clear(); this.handleNode.clear();
+    for (const c of this.chunks.values()) this.world.removeRigidBody(c.body);
+    for (const c of this.frozen.values()) this.world.removeRigidBody(c.body);
+    this.chunks.clear(); this.frozen.clear(); this.handleChunk.clear(); this.pendingFracture.clear();
+    this.world.removeRigidBody(this.fixed);
+  }
 }

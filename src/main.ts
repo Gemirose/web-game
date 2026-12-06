@@ -15,7 +15,9 @@ import { createSceneKit, type SceneKit } from './scene.js';
 import { ViewModel } from './viewmodel.js';
 import { Bits, DustSystem, Flashes, type Fx } from './dust.js';
 import { Building, type BuildingHooks } from './building.js';
-import { Player } from './player.js';
+import { Player, type WalkEnv } from './player.js';
+import { heightAt, isWalkable } from './world/island.js';
+import { createWorldView } from './world/world-view.js';
 import { Input } from './input.js';
 import { UI, type ToolId } from './ui.js';
 import { Perf } from './perf.js';
@@ -129,10 +131,31 @@ const hooks: BuildingHooks = {
   onToast: m => ui.toast(m),
 };
 
+/* ───────────────────────── 行走环境（地形 + 可拆楼楼板/障碍；电梯/扶梯本轮未接线） ───────────────────────── */
+const walkEnv: WalkEnv = {
+  walls: (_x, _z, feetY, out) => { for (const b of building.aliveBlockers(feetY)) out.push(b); },
+  groundY: (x, z, feetY) => {
+    let g = heightAt(x, z);
+    const L = building.layout, f = L.footprint;
+    if (x > f.minX && x < f.maxX && z > f.minZ && z < f.maxZ) {
+      for (let st = 0; st < L.stories; st++) {
+        const top = L.floorY(st + 1);
+        if (top <= feetY + CONFIG.player.step + 0.01 && building.floorAlive(st)) g = Math.max(g, top);
+      }
+    }
+    return g;
+  },
+  conveyor: () => { /* 扶梯逻辑已就绪（escalator.ts），场景接线待下一轮 */ },
+  ride: () => null,   /* 电梯逻辑已就绪（elevator.ts），场景接线待下一轮 */
+  passable: (x, z) => isWalkable(x, z),
+};
+
 /* ───────────────────────── 局生命周期 ───────────────────────── */
 function newGame(): void {
   building = new Building(kit.scene, fx, tier, hooks);
-  player.reset();
+  const sp = CONFIG.world.spawn;
+  player.teleport(sp.x, heightAt(sp.x, sp.z), sp.z);
+  player.yaw = 0; player.pitch = 0;
   setXray(false); setTool(0);
   mood = moodShown = shake = 0; simAcc = 0; kit.setMood(0);
   perf.collapseActive = false;
@@ -198,7 +221,7 @@ function frame(tNow: number): void {
   if (started) {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
-    player.update(dt, input.move.x, input.move.y, input.sprint, building.aliveBlockers());
+    player.update(dt, input.move.x, input.move.y, input.sprint, walkEnv);
     if ((input.useHeld || ui.useHeld) && tool === 0) useTool();          // 按住连击锤
   }
   shake = Math.max(0, shake - dt * CONFIG.look.shakeDecay * (0.35 + shake));
@@ -313,6 +336,7 @@ async function boot(): Promise<void> {
   const maxT = CONFIG.tiers.high;
   fx = { dust: new DustSystem(maxT.dust, tier.dust), bits: new Bits(maxT.bits, tier.bits), flash: new Flashes() };
   kit.scene.add(fx.dust.mesh, fx.bits.mesh, fx.flash.group);
+  kit.scene.add(createWorldView().group);   // 海岛地形/海面/CBD 楼群/道路（静态）
 
   input = new Input(canvas, $('touch-layer'), { base: $('joy-base'), knob: $('joy-knob') }, {
     onModeChange: m => ui.setMode(m),

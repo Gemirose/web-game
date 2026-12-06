@@ -14,7 +14,7 @@ import * as RAPIER from '@dimforge/rapier3d-compat';
 import { BuildingGraph, Kind, NState, StructureSolver, calibrate, makeConfig, type StructEvent } from './structure-solver.js';
 import { DEFAULT_BRIDGE, RigidBridge, type Chunk } from './rigid-bridge.js';
 import { CONFIG, type TierCfg } from './config.js';
-import { buildLayout, type Blocker, type FacadeInfo, type Layout } from './layout.js';
+import { buildLayout, MAT, type Blocker, type FacadeInfo, type Layout } from './layout.js';
 import type { Fx } from './dust.js';
 import { brickTexture, concreteTexture, labelTexture } from './textures.js';
 
@@ -117,7 +117,7 @@ export class Building {
     this.world.timestep = CONFIG.sim.dt;
     const ip = this.world.integrationParameters as unknown as Record<string, number>;
     if ('numSolverIterations' in ip) ip.numSolverIterations = CONFIG.sim.solverIterations;
-    this.world.createCollider(RAPIER.ColliderDesc.cuboid(300, 1, 300).setTranslation(0, -1, 0).setFriction(0.9));   // 地面，上表面 y=0
+    this.world.createCollider(RAPIER.ColliderDesc.cuboid(320, 1, 330).setTranslation(0, -1, -115).setFriction(0.9));   // 地面，上表面 y=0
 
     this.bridge = new RigidBridge(this.world, this.solver, { ...DEFAULT_BRIDGE, ...CONFIG.bridge, maxActiveBodies: tier.activeBodies });
     this.bridge.onDebris = n => this.dissolveNode(n);
@@ -136,22 +136,26 @@ export class Building {
     this.textures.push(concrete, brick);
     const matConcrete = new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.92, metalness: 0 });
     const matBrick = new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, metalness: 0 });
+    const matGlass = new THREE.MeshStandardMaterial({ color: '#7fb2c4', roughness: 0.18, metalness: 0.45, transparent: true, opacity: 0.55 });
+    const matMetal = new THREE.MeshStandardMaterial({ color: '#5d6d75', roughness: 0.45, metalness: 0.7 });
+    const matLight = new THREE.MeshBasicMaterial({ color: '#ffe9b8' });
+    const matByMat: THREE.Material[] = [matConcrete, matBrick, matGlass, matMetal, matLight];
     const xrayCol = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const xraySlab = new THREE.MeshBasicMaterial({ color: '#3a93a8', wireframe: true, transparent: true, opacity: 0.2, depthWrite: false });
     const xrayWall = new THREE.MeshBasicMaterial({ color: '#c9a45e', wireframe: true, transparent: true, opacity: 0.1, depthWrite: false });
-    this.disposables.push(matConcrete, matBrick, xrayCol, xraySlab, xrayWall);
+    this.disposables.push(matConcrete, matBrick, matGlass, matMetal, matLight, xrayCol, xraySlab, xrayWall);
 
     const byKey = new Map<string, number[]>();
     for (let i = 0; i < n; i++) {
-      const key = `${g.kind[i]}:${Math.round(g.half[3 * i] * 100)}:${Math.round(g.half[3 * i + 1] * 100)}:${Math.round(g.half[3 * i + 2] * 100)}`;
+      const key = `${g.kind[i]}:${L.matOf[i]}:${Math.round(g.half[3 * i] * 100)}:${Math.round(g.half[3 * i + 1] * 100)}:${Math.round(g.half[3 * i + 2] * 100)}`;
       (byKey.get(key) ?? byKey.set(key, []).get(key)!).push(i);
       this.tint[i] = 0.9 + ((i * 2654435761) % 1000) / 1000 * 0.18;     // 每个节点固定的深浅差，看起来不"复制粘贴"
     }
     for (const nodes of byKey.values()) {
       const i0 = nodes[0], kind = g.kind[i0] as Kind;
       const geo = boxGeo(g.half[3 * i0] * 2, g.half[3 * i0 + 1] * 2, g.half[3 * i0 + 2] * 2);
-      const normal = kind === Kind.Facade ? matBrick : matConcrete;
-      const xray = kind === Kind.Column ? xrayCol : kind === Kind.Facade ? xrayWall : xraySlab;
+      const normal = matByMat[L.matOf[i0]] ?? matConcrete;
+      const xray = kind === Kind.Column || kind === Kind.Core ? xrayCol : kind === Kind.Facade || kind === Kind.Fixture ? xrayWall : xraySlab;
       const mesh = new THREE.InstancedMesh(geo, normal, nodes.length);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
@@ -408,7 +412,7 @@ export class Building {
 
   private nodeColor(i: number, out: THREE.Color): void {
     const g = this.graph, t = this.tint[i];
-    if (this.xray && g.kind[i] === Kind.Column) {
+    if (this.xray && (g.kind[i] === Kind.Column || g.kind[i] === Kind.Core)) {
       if (g.state[i] > NState.Overloaded) { out.setRGB(0.16, 0.2, 0.24); return; }
       utilColor(g.load[i] / Math.max(1, g.cap0[i] * (1 - this.dmgLoss * g.damage(i))), out);
       if (g.state[i] === NState.Overloaded) out.multiplyScalar(1.2 + 0.3 * Math.sin(this.time * 12));
@@ -423,7 +427,7 @@ export class Building {
   private updateColors(all: boolean): void {
     for (let gi = 0; gi < this.groups.length; gi++) {
       const G = this.groups[gi];
-      if (this.xray && G.kind !== Kind.Column && !all) continue;
+      if (this.xray && G.kind !== Kind.Column && G.kind !== Kind.Core && !all) continue;
       for (let s = 0; s < G.nodes.length; s++) { this.nodeColor(G.nodes[s], this.col); G.mesh.setColorAt(s, this.col); }
       if (G.mesh.instanceColor) G.mesh.instanceColor.needsUpdate = true;
     }
@@ -436,10 +440,18 @@ export class Building {
   }
 
   /* ───────────────────────── 查询 ───────────────────────── */
-  aliveBlockers(): Blocker[] {
+  /** 玩家脚下楼层的存活障碍（柱/墙/核心筒）；feetY 决定取哪一层 */
+  aliveBlockers(feetY: number): Blocker[] {
     const g = this.graph, out = this.blockerCache; out.length = 0;
-    for (const b of this.layout.blockers) { for (const n of b.nodes) if (g.state[n] <= NState.Overloaded) { out.push(b); break; } }
+    const L = this.layout;
+    const story = Math.max(0, Math.min(L.stories - 1, Math.floor((feetY + CONFIG.player.step) / L.storyH)));
+    for (const b of L.blockersByStory[story]) { for (const n of b.nodes) if (g.state[n] <= NState.Overloaded) { out.push(b); break; } }
     return out;
+  }
+  /** 第 s 层顶部楼板是否还有存活部分（玩家站立面判断用） */
+  floorAlive(s: number): boolean {
+    const g = this.graph;
+    return (this.layout.slabsByStory[s] ?? []).some(n => g.state[n] <= NState.Overloaded);
   }
   /** 引爆安全检查：点是否在楼体投影外扩 margin 之外 */
   isSafe(x: number, z: number): boolean {
@@ -457,6 +469,7 @@ export class Building {
     this.disposables.forEach(d => d.dispose());
     this.textures.forEach(t => t.dispose());
     this.labelCache.forEach(t => t.dispose());
+    this.bridge.dispose();
     this.world.free();
   }
 }
