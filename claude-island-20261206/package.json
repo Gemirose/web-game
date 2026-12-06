@@ -1,0 +1,21 @@
+{
+  "name": "ruin-proto",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "RUIN 清零之城 · 第0阶段原型（Three.js + Rapier + 自研逐层结构求解器）",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node build.mjs",
+    "watch": "tsc -p tsconfig.json --watch",
+    "serve": "npx --yes http-server dist -a 0.0.0.0 -p 8080 -c-1",
+    "dev": "npm run build && npm run serve",
+    "test:balance": "tsc -p tsconfig.test.json && node .test-out/tools/balance-test.js",
+    "test:mech": "tsc -p tsconfig.test.json && node .test-out/tools/mech-test.js"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
+    "@types/three": "0.160.0",
+    "three": "0.160.0",
+    "typescript": "^5.4.0"
+  }
+}
