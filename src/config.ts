@@ -85,7 +85,7 @@ export const CONFIG = {
     plateau: { x0: -300, x1: 300, z0: -400, z1: 170, blend: 90 },    // CBD 台地：y=0 的平地，物理地面也是它
     grid: { pitch: 110, street: 18, blockHalf: 46 },                  // 街区间距 / 路宽 / 街区半宽
     terrain: { chunk: 96, res: [36, 18, 8] as [number, number, number], lodDist: [170, 360] as [number, number], perFrame: 1, skirt: 4 },
-    lod: { dormantIn: 300, dormantOut: 380, interactRange: 36, maxActive: 1 },
+    lod: { dormantIn: 300, dormantOut: 380, interactRange: 36, maxActive: 99 },
     spawn: { x: 0, z: 34 },
     waterTexRes: 512,
     bounds: 760,

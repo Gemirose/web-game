@@ -37,7 +37,7 @@ export class Activation {
   }
   private makeDormant(l: Lot): void {
     const b = new Building(this.env, { id: l.id, x: l.x, z: l.z, archetype: l.archetype!, name: l.name });
-    this.buildings.set(l.id, b); this.states.set(l.id, 'dormant'); this.scenery.setLotVisible(l.id, false);
+    this.buildings.set(l.id, b); b.activate(); this.states.set(l.id, 'active'); this.activeId = l.id; this.scenery.setLotVisible(l.id, false); // 无激活制：实景楼默认可拆
   }
   private makeProxy(l: Lot): void {
     this.buildings.get(l.id)?.dispose(); this.buildings.delete(l.id);
@@ -79,6 +79,11 @@ export class Activation {
     this.makeDormant(l);
   }
 
+  nearest(px: number, pz: number): Building | null {
+    let best: Building | null = null, bd = 1e9;
+    for (const b of this.buildings.values()) { const f = b.layout.footprint, dx = Math.max(f.minX - px, 0, px - f.maxX), dz = Math.max(f.minZ - pz, 0, pz - f.maxZ), d = Math.hypot(dx, dz); if (d < bd) { bd = d; best = b; } }
+    return best;
+  }
   active(): Building | null { return this.activeId ? this.buildings.get(this.activeId) ?? null : null; }
   all(): Building[] { return [...this.buildings.values()]; }
   lotOf(id: string): Lot | undefined { return this.lots.find(l => l.id === id); }

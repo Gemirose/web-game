@@ -82,7 +82,7 @@ function aimRay(): void {
 }
 
 const activeBuilding = (): Building | null => world.activation.active();
-const targetBuilding = (): Building | null => activeBuilding() ?? world.activation.nearestOffer(player.x, player.z);
+const targetBuilding = (): Building | null => world.activation.nearest(player.x, player.z);
 
 function useTool(): void {
   if (!started) return;
@@ -93,13 +93,13 @@ function useTool(): void {
     nextHammer = t + T.hammerCooldown;
     vm.swing(() => {                                         // 砸下瞬间才取射线，命中与画面同步
       aimRay();
-      const b = activeBuilding(); if (!b) { ui.toast('先靠近一栋楼接拆除任务'); return; }
+      const b = targetBuilding(); if (!b) return;
       const p = b.pick(aimO, aimD, T.reach);
       if (p) b.hammer(p);
     });
   } else {
     aimRay();
-    const b = activeBuilding(); if (!b) { ui.toast('先靠近一栋楼接拆除任务'); return; }
+    const b = targetBuilding(); if (!b) return;
     const p = b.pick(aimO, aimD, T.reach);
     if (!p) { ui.toast('靠近一点，对准柱子、楼板或墙'); return; }
     const r = b.placeCharge(p, T.delays[delayIdx]);
@@ -109,13 +109,13 @@ function useTool(): void {
 }
 
 function setTool(t: ToolId): void { tool = t; ui.setTool(t); vm.setTool(t); }
-function setXray(on: boolean): void { xray = on; activeBuilding()?.setXray(on); ui.setXray(on); }
+function setXray(on: boolean): void { xray = on; targetBuilding()?.setXray(on); ui.setXray(on); }
 function cycleDelay(): void { delayIdx = (delayIdx + 1) % CONFIG.tools.delays.length; refreshChargeUi(); ui.toast(`新装药延时 ${CONFIG.tools.delays[delayIdx].toFixed(1)} 秒`); }
-function refreshChargeUi(): void { const b = activeBuilding(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
+function refreshChargeUi(): void { const b = targetBuilding(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
 
 function detonate(): void {
   if (!started) return;
-  const b = activeBuilding(); if (!b) { ui.toast('还没有接拆除任务'); return; }
+  const b = targetBuilding(); if (!b) return;
   if (CONFIG.tools.requireSafeDistance && !b.isSafe(player.x, player.z)) { ui.toast('先退到金色安全线外再引爆'); return; }
   const n = b.detonate();
   if (n === 0) ui.toast('还没有布雷'); else if (n < 0) ui.toast('引爆序列进行中'); else ui.toast(`引爆序列启动 · ${n} 枚`);
@@ -191,9 +191,9 @@ function initLiftPanel(): void {
 function refreshLiftPanel(force = false): void {
   if (!liftPanel) return;
   const b = liftBuilding();
-  const offer = activeBuilding() ? null : world.activation.nearestOffer(player.x, player.z);
+  const offer = null;
   const nearLift = !!b && (b.isRiding || (Math.hypot(player.x - b.panelPos.x, player.z - b.panelPos.z) < 2.6 && Math.abs(player.y - b.elevator.y) < 2.2));
-  const show = nearLift || !!offer || !!activeBuilding();
+  const show = nearLift;
   const el = b?.elevator;
   const key = `${show}|${nearLift}|${b?.lot.id ?? ''}|${b?.mode ?? ''}|${offer?.lot.id ?? ''}|${el?.displayFloor() ?? -1}|${el?.status ?? ''}|${el?.doorState ?? ''}|${b?.isRiding ?? false}|${b ? b.playerFloor(player.y) : -1}`;
   if (!force && key === liftKey) return;
@@ -215,7 +215,7 @@ function refreshLiftPanel(force = false): void {
     liftFloorBtns.forEach(btn => { btn.style.display = 'none'; });
   }
   const act = activeBuilding();
-  liftTask.style.display = (act || offer) ? '' : 'none';
+  liftTask.style.display = 'none';
   liftTask.textContent = act ? '完成任务' : '接拆除任务';
 }
 
@@ -329,7 +329,7 @@ function frame(tNow: number): void {
   world.update(player.x, player.z, cam.position.x, cam.position.z, moodShown);
   world.syncVisuals(dt);
   if (started && !xray && (++hoverTick & 1) === 0) {
-    aimRay(); const b = activeBuilding(); const p = b?.pick(aimO, aimD, CONFIG.tools.reach) ?? null;
+    aimRay(); const b = targetBuilding(); const p = b?.pick(aimO, aimD, CONFIG.tools.reach) ?? null;
     b?.setHover(p ? p.node : -1); ui.setCrosshair(!!p);
   }
   fx.dust.update(); fx.bits.update(dt); fx.flash.update(dt);
