@@ -14,9 +14,10 @@ import * as RAPIER from '@dimforge/rapier3d-compat';
 import { BuildingGraph, Kind, NState, StructureSolver, calibrate, makeConfig, type StructEvent } from './structure-solver.js';
 import { DEFAULT_BRIDGE, RigidBridge, type Chunk } from './rigid-bridge.js';
 import { CONFIG, type TierCfg } from './config.js';
-import { buildLayout, MAT, type Blocker, type FacadeInfo, type Layout } from './layout.js';
+import { buildLayout, type Blocker, type FacadeInfo, type Layout } from './layout.js';
 import type { Fx } from './dust.js';
-import { brickTexture, concreteTexture, labelTexture } from './textures.js';
+import { labelTexture } from './textures.js';
+import type { MaterialKit } from './materials.js';
 
 type FailEvent = Extract<StructEvent, { t: 'fail' }>;
 
@@ -99,7 +100,7 @@ export class Building {
   private awake = 0;
   private shaking = new Set<number>(); private shakeTmp = new Set<number>();
 
-  constructor(private scene: THREE.Scene, private fx: Fx, tier: TierCfg, private hooks: BuildingHooks) {
+  constructor(private scene: THREE.Scene, private fx: Fx, tier: TierCfg, private hooks: BuildingHooks, private mats: MaterialKit) {
     /* ---- 数据与求解器 ---- */
     this.layout = buildLayout();
     const L = this.layout;
@@ -132,18 +133,7 @@ export class Building {
     const g = this.graph, n = g.n;
     this.nodeGroup = new Int16Array(n).fill(-1); this.nodeSlot = new Int32Array(n);
     this.hidden = new Uint8Array(n); this.tint = new Float32Array(n);
-    const concrete = concreteTexture(256), brick = brickTexture(256);
-    this.textures.push(concrete, brick);
-    const matConcrete = new THREE.MeshStandardMaterial({ map: concrete, roughness: 0.92, metalness: 0 });
-    const matBrick = new THREE.MeshStandardMaterial({ map: brick, roughness: 0.95, metalness: 0 });
-    const matGlass = new THREE.MeshStandardMaterial({ color: '#7fb2c4', roughness: 0.18, metalness: 0.45, transparent: true, opacity: 0.55 });
-    const matMetal = new THREE.MeshStandardMaterial({ color: '#5d6d75', roughness: 0.45, metalness: 0.7 });
-    const matLight = new THREE.MeshBasicMaterial({ color: '#ffe9b8' });
-    const matByMat: THREE.Material[] = [matConcrete, matBrick, matGlass, matMetal, matLight];
-    const xrayCol = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const xraySlab = new THREE.MeshBasicMaterial({ color: '#3a93a8', wireframe: true, transparent: true, opacity: 0.2, depthWrite: false });
-    const xrayWall = new THREE.MeshBasicMaterial({ color: '#c9a45e', wireframe: true, transparent: true, opacity: 0.1, depthWrite: false });
-    this.disposables.push(matConcrete, matBrick, matGlass, matMetal, matLight, xrayCol, xraySlab, xrayWall);
+    // 材质统一走 MaterialKit（Claude materials.ts：法线贴图/污渍补丁/幕墙镜面），与电梯扶梯视图共用一份
 
     const byKey = new Map<string, number[]>();
     for (let i = 0; i < n; i++) {
@@ -154,8 +144,9 @@ export class Building {
     for (const nodes of byKey.values()) {
       const i0 = nodes[0], kind = g.kind[i0] as Kind;
       const geo = boxGeo(g.half[3 * i0] * 2, g.half[3 * i0 + 1] * 2, g.half[3 * i0 + 2] * 2);
-      const normal = matByMat[L.matOf[i0]] ?? matConcrete;
-      const xray = kind === Kind.Column || kind === Kind.Core ? xrayCol : kind === Kind.Facade || kind === Kind.Fixture ? xrayWall : xraySlab;
+      const pair = this.mats.pair(L.matOf[i0], L.style);
+      const normal = pair.normal;
+      const xray = kind === Kind.Column || kind === Kind.Core ? this.mats.xrayCol : pair.xray;
       const mesh = new THREE.InstancedMesh(geo, normal, nodes.length);
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false; mesh.castShadow = true; mesh.receiveShadow = true;
@@ -453,6 +444,8 @@ export class Building {
     const g = this.graph;
     return (this.layout.slabsByStory[s] ?? []).some(n => g.state[n] <= NState.Overloaded);
   }
+  /** 节点是否仍在结构上（电梯机房/井壁健康检查用） */
+  nodeAlive(i: number): boolean { return i >= 0 && this.graph.state[i] <= NState.Overloaded; }
   /** 引爆安全检查：点是否在楼体投影外扩 margin 之外 */
   isSafe(x: number, z: number): boolean {
     const f = this.layout.footprint, m = CONFIG.tools.safeMargin;

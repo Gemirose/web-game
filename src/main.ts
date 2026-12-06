@@ -21,6 +21,8 @@ import { createWorldView } from './world/world-view.js';
 import { Input } from './input.js';
 import { UI, type ToolId } from './ui.js';
 import { Perf } from './perf.js';
+import { MaterialKit } from './materials.js';
+import { Mech } from './mech.js';
 
 const DT = CONFIG.sim.dt;
 const $ = (id: string) => document.getElementById(id)!;
@@ -45,6 +47,8 @@ let kit: SceneKit;
 let vm: ViewModel;
 let fx: Fx;
 let building: Building;
+let mats: MaterialKit;
+let mech: Mech;
 const player = new Player();
 let input: Input;
 const perf = new Perf();
@@ -131,9 +135,9 @@ const hooks: BuildingHooks = {
   onToast: m => ui.toast(m),
 };
 
-/* ───────────────────────── 行走环境（地形 + 可拆楼楼板/障碍；电梯/扶梯本轮未接线） ───────────────────────── */
+/* ───────────────────────── 行走环境（地形 + 可拆楼楼板/障碍 + 电梯乘坐/扶梯传送） ───────────────────────── */
 const walkEnv: WalkEnv = {
-  walls: (_x, _z, feetY, out) => { for (const b of building.aliveBlockers(feetY)) out.push(b); },
+  walls: (x, z, feetY, out) => { for (const b of building.aliveBlockers(feetY)) out.push(b); mech.walls(x, z, feetY, out, building); },
   groundY: (x, z, feetY) => {
     let g = heightAt(x, z);
     const L = building.layout, f = L.footprint;
@@ -143,22 +147,24 @@ const walkEnv: WalkEnv = {
         if (top <= feetY + CONFIG.player.step + 0.01 && building.floorAlive(st)) g = Math.max(g, top);
       }
     }
-    return g;
+    return Math.max(g, mech.groundY(x, z, feetY));
   },
-  conveyor: () => { /* 扶梯逻辑已就绪（escalator.ts），场景接线待下一轮 */ },
-  ride: () => null,   /* 电梯逻辑已就绪（elevator.ts），场景接线待下一轮 */
+  conveyor: (x, z, feetY, out) => mech.conveyor(x, z, feetY, out),
+  ride: (x, z, feetY) => mech.ride(x, z, feetY, building),
   passable: (x, z) => isWalkable(x, z),
 };
 
 /* ───────────────────────── 局生命周期 ───────────────────────── */
 function newGame(): void {
-  building = new Building(kit.scene, fx, tier, hooks);
+  building = new Building(kit.scene, fx, tier, hooks, mats);
+  mech.reset(building);
   const sp = CONFIG.world.spawn;
   player.teleport(sp.x, heightAt(sp.x, sp.z), sp.z);
   player.yaw = 0; player.pitch = 0;
   setXray(false); setTool(0);
   mood = moodShown = shake = 0; simAcc = 0; kit.setMood(0);
   perf.collapseActive = false;
+  mech.update(0, player, building);
   refreshChargeUi();
 }
 function restart(): void {
@@ -178,7 +184,7 @@ function resize(): void {
 function applyTier(name: TierName): void {
   if (name !== tierName && perf.collapseActive) perf.markTierChanged();
   tierName = name; tier = CONFIG.tiers[name];
-  kit.applyTier(tier); fx.dust.setCapacity(tier.dust); fx.bits.setCapacity(tier.bits);
+  kit.applyTier(tier); kit.setIBL(tier.envMap); mats.setIBL(tier.envMap); fx.dust.setCapacity(tier.dust); fx.bits.setCapacity(tier.bits);
   if (building) building.setTier(tier);
   resize();
   ui.setQuality(tier.label, tierAuto);
@@ -221,6 +227,7 @@ function frame(tNow: number): void {
   if (started) {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
+    mech.update(dt, player, building);
     player.update(dt, input.move.x, input.move.y, input.sprint, walkEnv);
     if ((input.useHeld || ui.useHeld) && tool === 0) useTool();          // 按住连击锤
   }
@@ -332,6 +339,10 @@ async function boot(): Promise<void> {
 
   const foot = buildLayout().footprint;
   kit = createSceneKit(renderer, tier, foot);
+  kit.captureEnv(renderer);   // 天空 IBL：玻璃/金属反射这片天（低档自动跳过）
+  mats = new MaterialKit(tier);
+  mech = new Mech(mats, m => ui.toast(m));
+  kit.scene.add(mech.group);
   vm = new ViewModel();
   const maxT = CONFIG.tiers.high;
   fx = { dust: new DustSystem(maxT.dust, tier.dust), bits: new Bits(maxT.bits, tier.bits), flash: new Flashes() };
@@ -357,6 +368,7 @@ async function boot(): Promise<void> {
   addEventListener('orientationchange', () => setTimeout(resize, 250));
   document.addEventListener('visibilitychange', () => { skipFrame = true; });
 
+  (window as unknown as { __ruin: unknown }).__ruin = { player, mech: () => mech, building: () => building };
   ui.setLoading(null);
   ui.showStart(true);
   requestAnimationFrame(frame);

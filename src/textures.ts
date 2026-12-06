@@ -141,3 +141,65 @@ export function labelTexture(text: string): THREE.CanvasTexture {
   x.fillStyle = '#f4c968'; x.fillText(text, 64, 34);
   return tex(c, false);
 }
+
+
+/** 高度场 → 法线贴图（Sobel，可平铺）。strength 越大凹凸越强 */
+function normalFromHeight(h: Float32Array, size: number, strength: number): THREE.CanvasTexture {
+  const [c, x] = mk(size, size), img = x.createImageData(size, size);
+  const at = (i: number, j: number) => h[((j + size) % size) * size + ((i + size) % size)];
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const dx = (at(i + 1, j - 1) + 2 * at(i + 1, j) + at(i + 1, j + 1)) - (at(i - 1, j - 1) + 2 * at(i - 1, j) + at(i - 1, j + 1));
+    const dz = (at(i - 1, j + 1) + 2 * at(i, j + 1) + at(i + 1, j + 1)) - (at(i - 1, j - 1) + 2 * at(i, j - 1) + at(i + 1, j - 1));
+    let nx = -dx * strength, ny = -dz * strength, nz = 1; const l = Math.hypot(nx, ny, nz); nx /= l; ny /= l; nz /= l;
+    const k = (j * size + i) * 4;
+    img.data[k] = (nx * 0.5 + 0.5) * 255; img.data[k + 1] = (ny * 0.5 + 0.5) * 255; img.data[k + 2] = (nz * 0.5 + 0.5) * 255; img.data[k + 3] = 255;
+  }
+  x.putImageData(img, 0, 0);
+  return tex(c, true, false);                                  // 法线贴图不是颜色，不做 sRGB 转换
+}
+
+/** 混凝土法线：细颗粒 + 低频起伏 + 模板缝（每 1m 一条浅缝，像浇筑分缝） */
+export function concreteNormal(size = 256): THREE.CanvasTexture {
+  const r = rng(12), n1 = tileNoise(size, 8, r), n2 = tileNoise(size, 32, r), h = new Float32Array(size * size);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    let v = n1(i, j) * 0.6 + n2(i, j) * 0.4 + (r() - 0.5) * 0.15;
+    if (i < 2 || j < 2) v -= 0.5;                               // 分缝
+    h[j * size + i] = v;
+  }
+  return normalFromHeight(h, size, 2.2);
+}
+
+/** 砖墙法线：灰缝凹陷，砖面带细微起伏（与 brickTexture 同排布：4 列 × 10 行，错缝） */
+export function brickNormal(size = 256): THREE.CanvasTexture {
+  const r = rng(24), n = tileNoise(size, 24, r), h = new Float32Array(size * size);
+  const rows = 10, cols = 4, bh = size / rows, bw = size / cols, m = Math.max(1, size / 128);
+  for (let j = 0; j < size; j++) for (let i = 0; i < size; i++) {
+    const row = Math.floor(j / bh), ox = (row % 2) * bw / 2;
+    const fx = ((i - ox) % bw + bw) % bw, fy = j % bh;
+    const mortar = fx < m || fx > bw - m || fy < m || fy > bh - m;
+    h[j * size + i] = (mortar ? 0 : 0.8) + n(i, j) * 0.25;
+  }
+  return normalFromHeight(h, size, 3.0);
+}
+
+/** 拉丝金属（电梯轿厢/层门）：水平细丝纹，偏冷灰 */
+export function metalTexture(): THREE.CanvasTexture {
+  const S = 128, [c, x] = mk(S, S), r = rng(61);
+  for (let j = 0; j < S; j++) { const v = 150 + (r() - 0.5) * 40; x.fillStyle = `rgb(${v * 0.92},${v},${v * 1.04})`; x.fillRect(0, j, S, 1); }
+  return tex(c);
+}
+
+/** 电梯楼层显示屏：128×64，数字 + 运行方向箭头。返回贴图与重绘函数（只在楼层/方向变化时调用） */
+export function makeFloorDisplay(): { tex: THREE.CanvasTexture; draw: (floor: number, dir: number, out: boolean) => void } {
+  const [c, x] = mk(128, 64), t = tex(c, false);
+  const draw = (floor: number, dir: number, out: boolean) => {
+    x.fillStyle = '#04100f'; x.fillRect(0, 0, 128, 64);
+    x.font = '700 44px ui-monospace, Menlo, monospace'; x.textAlign = 'center'; x.textBaseline = 'middle';
+    x.fillStyle = out ? '#ff6a3d' : '#ffb347'; x.fillText(out ? '--' : String(floor + 1), 64, 34);
+    x.fillStyle = '#ffb347';
+    if (!out && dir !== 0) { x.beginPath(); const y0 = dir > 0 ? 20 : 46, y1 = dir > 0 ? 32 : 34; x.moveTo(14, y1); x.lineTo(26, y1); x.lineTo(20, y0); x.closePath(); x.fill(); }
+    t.needsUpdate = true;
+  };
+  draw(0, 0, false);
+  return { tex: t, draw };
+}

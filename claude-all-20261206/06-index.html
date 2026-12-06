@@ -1,0 +1,292 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- viewport-fit=cover：画面铺到刘海/圆角下面，UI 用 env(safe-area-inset-*) 自己避让 -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#06141a">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="format-detection" content="telephone=no">
+<title>RUIN · 清零之城 — 第0阶段原型</title>
+
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "@dimforge/rapier3d-compat": "https://cdn.jsdelivr.net/npm/@dimforge/rapier3d-compat@0.12.0/rapier.es.js"
+  }
+}
+</script>
+
+<style>
+/* ───────── 调色：湿冷青蓝 × 金色 ───────── */
+:root {
+  --bg: #06141a;
+  --panel: rgba(7, 24, 31, .66);
+  --panel-solid: #0a222b;
+  --line: rgba(127, 214, 224, .28);
+  --cyan: #7fd6e0;
+  --gold: #f0c15a;
+  --gold-d: #b98a36;
+  --text: #d8e8ec;
+  --dim: #8fa9b2;
+  --danger: #ff7a4a;
+  --sat: env(safe-area-inset-top, 0px);
+  --sar: env(safe-area-inset-right, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+  --sal: env(safe-area-inset-left, 0px);
+}
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text);
+  position: fixed; inset: 0; overscroll-behavior: none; touch-action: none;
+  -webkit-text-size-adjust: 100%; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+  font: 14px/1.4 -apple-system, "SF Pro Text", "PingFang SC", "Noto Sans SC", system-ui, sans-serif;
+}
+button { font: inherit; color: inherit; touch-action: none; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.hide { display: none !important; }
+
+/* ───────── 画面与触摸层 ───────── */
+#gl { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100dvh; display: block; }
+#touch-layer { position: fixed; inset: 0; z-index: 1; touch-action: none; }
+#hud { position: fixed; inset: 0; z-index: 2; pointer-events: none; }
+#hud button, #hud .interactive { pointer-events: auto; }
+
+/* ───────── 摇杆（浮动：左半屏任意处按下出现） ───────── */
+#joy-base {
+  position: fixed; left: 0; top: 0; width: 132px; height: 132px; margin: -66px 0 0 -66px; z-index: 2;
+  border-radius: 50%; border: 2px solid var(--line); pointer-events: none; opacity: 0; transition: opacity .12s;
+  background: radial-gradient(circle, rgba(127,214,224,.10), rgba(127,214,224,.02) 70%);
+}
+#joy-base.on { opacity: 1; }
+#joy-knob {
+  position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffe6a6, var(--gold) 55%, var(--gold-d));
+  box-shadow: 0 0 18px rgba(240,193,90,.35);
+}
+#joy-ghost {
+  position: fixed; z-index: 2; pointer-events: none; display: none;
+  left: calc(var(--sal) + 34px); bottom: calc(var(--sab) + 40px); width: 108px; height: 108px;
+  border-radius: 50%; border: 2px dashed rgba(127,214,224,.22);
+}
+body[data-input="touch"] #joy-ghost { display: block; }
+#joy-base.on ~ #joy-ghost { opacity: 0; }
+
+/* ───────── 准星 ───────── */
+#crosshair {
+  position: fixed; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; z-index: 2; pointer-events: none;
+  border: 1.5px solid rgba(216,232,236,.6); border-radius: 50%; transition: all .1s;
+}
+#crosshair::after { content: ""; position: absolute; left: 50%; top: 50%; width: 3px; height: 3px; margin: -1.5px; border-radius: 50%; background: rgba(216,232,236,.9); }
+#crosshair.hit { border-color: var(--gold); box-shadow: 0 0 12px rgba(240,193,90,.5); transform: scale(.85); }
+#crosshair.hit::after { background: var(--gold); }
+
+/* ───────── 顶栏与性能面板 ───────── */
+#topbar {
+  position: fixed; z-index: 3; display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end;
+  top: calc(var(--sat) + 8px); right: calc(var(--sar) + 8px); left: calc(var(--sal) + 8px);
+}
+.chipbtn {
+  min-height: 44px; padding: 0 14px; border-radius: 22px; border: 1px solid var(--line); background: var(--panel);
+  font-weight: 600; font-size: 14px; white-space: nowrap;
+}
+.chipbtn.active { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 14px rgba(240,193,90,.25); }
+#stats {
+  position: fixed; z-index: 3; top: calc(var(--sat) + 60px); left: calc(var(--sal) + 8px);
+  max-width: min(94vw, 560px); padding: 8px 10px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel);
+  pointer-events: none;
+}
+#stats-text {
+  margin: 0; white-space: pre-wrap; word-break: break-all; color: var(--text);
+  font: 11px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums;
+}
+#stats.collapsed { display: none; }
+@media (max-width: 480px) { #stats-text { font-size: 10px; } }
+
+/* ───────── 提示 ───────── */
+#toast {
+  position: fixed; z-index: 6; left: 50%; top: 24%; transform: translate(-50%, -8px); max-width: 86vw; text-align: center;
+  padding: 10px 18px; border-radius: 14px; background: rgba(6,20,26,.82); border: 1px solid var(--gold-d); color: #ffe6a6;
+  font-weight: 600; opacity: 0; transition: opacity .18s, transform .18s; pointer-events: none;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ───────── 底部：延时/装药数、工具栏、使用键 ───────── */
+#chips {
+  position: fixed; z-index: 3; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; align-items: center;
+  bottom: calc(var(--sab) + 14px + 82px + 12px);
+}
+#chip-charges {
+  min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; border-radius: 22px; background: var(--panel);
+  border: 1px solid var(--line); font-weight: 700; color: var(--cyan); pointer-events: none;
+}
+#chip-charges.armed { color: var(--danger); border-color: var(--danger); animation: blink .5s steps(2) infinite; }
+@keyframes blink { 50% { opacity: .45; } }
+
+#toolbar {
+  position: fixed; z-index: 3; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; align-items: center;
+  bottom: calc(var(--sab) + 14px);
+}
+.tool {
+  position: relative; width: 76px; height: 76px; border-radius: 20px; border: 2px solid var(--line); background: var(--panel);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 12px; font-weight: 700; color: var(--text);
+}
+.tool svg { width: 30px; height: 30px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool.active { border-color: var(--gold); color: var(--gold); box-shadow: 0 0 0 2px rgba(240,193,90,.2), 0 0 24px rgba(240,193,90,.28); }
+.tool .k { position: absolute; top: 4px; right: 7px; font: 700 10px ui-monospace, Menlo, monospace; color: var(--dim); }
+body[data-input="touch"] .tool .k { display: none; }
+
+/* 引爆键：圆形，长按时外圈金色环按 --p 填满 */
+#tool-boom { --p: 0; width: 84px; height: 84px; border-radius: 50%; border-color: var(--danger); color: #ffb08a; }
+#tool-boom::before {
+  content: ""; position: absolute; inset: -7px; border-radius: 50%; pointer-events: none;
+  background: conic-gradient(var(--gold) calc(var(--p) * 360deg), transparent 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+          mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+}
+#tool-boom.down { transform: scale(.94); background: rgba(255,122,74,.18); }
+
+#btn-use {
+  position: fixed; z-index: 3; width: 100px; height: 100px; border-radius: 50%; border: 2px solid #ffe6a6;
+  right: calc(var(--sar) + 16px); bottom: calc(var(--sab) + 14px + 82px + 22px);
+  background: radial-gradient(circle at 35% 28%, #ffe6a6, var(--gold) 55%, var(--gold-d)); color: #1a1405;
+  font-weight: 800; font-size: 17px; letter-spacing: .1em; box-shadow: 0 8px 28px rgba(0,0,0,.45), 0 0 26px rgba(240,193,90,.3);
+}
+#btn-use.down { transform: scale(.93); filter: brightness(1.1); }
+body[data-input="desktop"] .touch-only { display: none !important; }
+body[data-input="touch"] .desktop-only { display: none !important; }
+
+#help {
+  position: fixed; z-index: 3; left: calc(var(--sal) + 12px); bottom: calc(var(--sab) + 12px); color: var(--dim); font-size: 12px; pointer-events: none;
+  text-shadow: 0 1px 3px #000;
+}
+#help b { color: var(--cyan); font-weight: 700; }
+
+/* 手机横屏 / 矮屏：工具栏竖排到右侧，使用键挪到工具栏左边，装药信息放顶部 */
+@media (orientation: landscape) and (max-height: 560px) {
+  #toolbar { left: auto; right: calc(var(--sar) + 14px); bottom: calc(var(--sab) + 12px); transform: none; flex-direction: column-reverse; gap: 10px; }
+  .tool { width: 64px; height: 64px; }
+  #tool-boom { width: 74px; height: 74px; }
+  #btn-use { right: calc(var(--sar) + 14px + 74px + 22px); bottom: calc(var(--sab) + 26px); }
+  #chips { bottom: auto; top: calc(var(--sat) + 8px); }
+  #stats { max-width: 48vw; }
+  #topbar { left: auto; max-width: 52vw; }
+}
+
+/* ───────── 全屏覆盖层 ───────── */
+.overlay {
+  position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  padding: calc(var(--sat) + 20px) calc(var(--sar) + 20px) calc(var(--sab) + 20px) calc(var(--sal) + 20px); text-align: center;
+}
+#overlay-start {
+  background:
+    radial-gradient(ellipse at 50% 115%, rgba(240,193,90,.28), transparent 58%),
+    linear-gradient(180deg, #06161d 0%, #0a2a35 58%, #12394a 100%);
+}
+#overlay-start h1 { margin: 0; font-weight: 200; font-size: clamp(44px, 14vw, 96px); letter-spacing: .38em; padding-left: .38em; color: #e9f4f6; }
+#overlay-start h2 { margin: 4px 0 18px; font-weight: 400; font-size: clamp(18px, 5vw, 26px); letter-spacing: .5em; padding-left: .5em; color: var(--gold); }
+#overlay-start p { margin: 4px 0; max-width: 34em; color: var(--dim); }
+#overlay-start .how { margin-top: 14px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: rgba(6,20,26,.5); color: var(--text); text-align: left; max-width: 30em; }
+#overlay-start .how li { margin: 3px 0; }
+#btn-start {
+  margin-top: 22px; min-height: 58px; padding: 0 44px; border-radius: 29px; border: 1px solid #ffe6a6; font-size: 18px; font-weight: 800; letter-spacing: .3em;
+  background: linear-gradient(180deg, #ffe6a6, var(--gold) 55%, var(--gold-d)); color: #1a1405; box-shadow: 0 10px 32px rgba(240,193,90,.28);
+}
+#loading { background: var(--bg); z-index: 30; color: var(--cyan); letter-spacing: .12em; }
+#loading::before { content: ""; width: 34px; height: 34px; margin-bottom: 14px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--gold); animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+#fatal { display: none; z-index: 40; background: rgba(4,12,16,.96); }
+#fatal.show { display: flex; }
+#fatal pre { max-width: 92vw; max-height: 50vh; overflow: auto; text-align: left; white-space: pre-wrap; word-break: break-all; color: #ffb08a; font: 12px/1.5 ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text; }
+#overlay-data { display: none; z-index: 25; background: rgba(4,12,16,.9); }
+#overlay-data.show { display: flex; }
+#data-text {
+  width: min(94vw, 640px); height: 52vh; padding: 10px; border-radius: 12px; border: 1px solid var(--line); background: #08202a; color: var(--text);
+  font: 12px/1.5 ui-monospace, Menlo, monospace; -webkit-user-select: text; user-select: text; touch-action: pan-y;
+}
+.row { display: flex; gap: 12px; margin-top: 14px; }
+</style>
+</head>
+
+<body data-input="desktop">
+  <canvas id="gl"></canvas>
+  <div id="touch-layer"></div>
+  <div id="joy-base"><div id="joy-knob"></div></div>
+  <div id="joy-ghost"></div>
+
+  <div id="hud">
+    <div id="crosshair"></div>
+
+    <div id="topbar">
+      <button class="chipbtn" id="btn-xray" aria-label="结构透视">透视</button>
+      <button class="chipbtn" id="btn-quality" aria-label="画质">画质</button>
+      <button class="chipbtn" id="btn-data" aria-label="导出数据">数据</button>
+      <button class="chipbtn" id="btn-stats" aria-label="性能面板">性能</button>
+      <button class="chipbtn" id="btn-restart" aria-label="重开一局">重开</button>
+    </div>
+    <div id="stats"><pre id="stats-text">…</pre></div>
+    <div id="toast"></div>
+
+    <div id="chips">
+      <span id="chip-charges">雷 0/16</span>
+      <button class="chipbtn" id="btn-delay" aria-label="切换新装药延时">延时 0.4s</button>
+    </div>
+
+    <div id="toolbar">
+      <button class="tool active" id="tool-0" aria-label="破拆锤">
+        <span class="k">1</span>
+        <svg viewBox="0 0 24 24"><path d="M13 4l7 7-3 3-7-7z"/><path d="M12 9L4.5 16.5a1.8 1.8 0 002.5 2.5L14.5 11.5"/></svg>
+        锤
+      </button>
+      <button class="tool" id="tool-1" aria-label="布雷">
+        <span class="k">2</span>
+        <svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="9" rx="2"/><path d="M8 8V6M16 8V6"/><circle cx="12" cy="12.5" r="1.6"/></svg>
+        布雷
+      </button>
+      <button class="tool" id="tool-boom" aria-label="长按引爆">
+        <span class="k">F</span>
+        <svg viewBox="0 0 24 24"><path d="M12 3l1.8 4.6L18.5 6l-1.6 4.7L21.5 12l-4.6 1.4 1.6 4.7-4.7-1.6L12 21l-1.8-4.6L5.5 18l1.6-4.7L2.5 12l4.6-1.4L5.5 6l4.7 1.6z"/></svg>
+        长按引爆
+      </button>
+    </div>
+
+    <button class="touch-only" id="btn-use" aria-label="使用工具">使用</button>
+
+    <div id="help" class="desktop-only"><b>WASD</b> 移动 · <b>左键</b> 使用 · <b>1/2</b> 工具 · <b>长按F</b> 引爆 · <b>X</b> 透视 · <b>T</b> 延时 · <b>G</b> 面板</div>
+  </div>
+
+  <div id="overlay-start" class="overlay hide">
+    <h1>RUIN</h1>
+    <h2>清零之城</h2>
+    <p>第 0 阶段原型 · 单机 · 一栋 8 层老楼</p>
+    <ul class="how">
+      <li class="touch-only">左半屏拖动 = 移动（推到底自动奔跑）；右半屏拖动 = 转向</li>
+      <li class="desktop-only">点击进入后鼠标锁定：WASD 移动，鼠标转向</li>
+      <li>用「锤」砸柱，或用「布雷」贴装药（可设延时，做差速起爆）</li>
+      <li>先退到地面上的<b style="color:var(--gold)">金色安全线外</b>，再<b>长按「引爆」</b></li>
+      <li>左上角性能面板记录坍塌期的帧间隔 P95 / 最大值；「数据」可复制报告</li>
+    </ul>
+    <button id="btn-start">进入</button>
+    <p style="margin-top:14px;font-size:12px">iPhone：Safari 分享 → 添加到主屏幕，可全屏运行</p>
+  </div>
+
+  <div id="overlay-data" class="overlay scroll-ok">
+    <textarea id="data-text" readonly></textarea>
+    <div class="row"><button class="chipbtn active" id="btn-copy">复制</button><button class="chipbtn" id="btn-data-close">关闭</button></div>
+  </div>
+
+  <div id="loading" class="overlay"><span id="loading-text">加载中…</span></div>
+
+  <div id="fatal" class="overlay">
+    <h3 style="color:var(--danger);margin:0 0 10px">出错了</h3>
+    <pre id="fatal-text"></pre>
+    <div class="row"><button class="chipbtn active" onclick="location.reload()">刷新</button></div>
+  </div>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

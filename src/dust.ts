@@ -93,6 +93,23 @@ export class DustSystem {
     this.level += count; this.dirty = true;
   }
 
+  /**
+   * 地面冲击波：沿圆环向外高速扩散、贴地、长寿命的大团扬尘。初速很大但被指数阻尼（位移 = v/k），
+   * 所以前沿一开始很快、随后迅速减速——和真实楼体落地时"一圈尘浪滚出去"的样子一致。
+   */
+  emitRing(x: number, y: number, z: number, radius: number, count: number, speed = 50, size = 5.5, life = 8): void {
+    const t = this.now();
+    for (let i = 0; i < count; i++) {
+      const k = this.head; this.head = (this.head + 1) % this.cap;
+      const a = (i / count) * 6.2832 + Math.random() * 0.3, sp = speed * (0.6 + Math.random() * 0.5);
+      this.aOrigin.setXYZ(k, x + Math.cos(a) * radius, y + 0.4 + Math.random() * 0.8, z + Math.sin(a) * radius);
+      this.aVel.setXYZ(k, Math.cos(a) * sp, 1 + Math.random() * 2, Math.sin(a) * sp);
+      this.aTime.setXY(k, t, life * (0.7 + Math.random() * 0.6));
+      this.aParams.setXYZ(k, size * (0.7 + Math.random() * 0.7), 1.8, Math.random());
+    }
+    this.level += count * 0.6; this.dirty = true;
+  }
+
   update(): void {
     this.mat.uniforms.uTime.value = this.now();
     if (this.dirty) {
@@ -133,7 +150,7 @@ export class Bits {
 
   setCapacity(n: number): void { this.cap = Math.min(n, this.max); this.mesh.count = this.cap; this.head %= this.cap; }
 
-  emit(x: number, y: number, z: number, n: number, speed = 5, size = 0.22): void {
+  emit(x: number, y: number, z: number, n: number, speed = 5, size = 0.22, glass = false): void {
     for (let i = 0; i < n; i++) {
       const k = this.head; this.head = (this.head + 1) % this.cap;
       const a = Math.random() * 6.2832, sp = speed * (0.3 + Math.random() * 0.9);
@@ -143,7 +160,8 @@ export class Bits {
       this.wx[k] = (Math.random() - 0.5) * 14; this.wy[k] = (Math.random() - 0.5) * 14; this.wz[k] = (Math.random() - 0.5) * 14;
       this.sz[k] = size * (0.4 + Math.random() * 1.2); this.life[k] = 5 + Math.random() * 4;
       const v = 0.55 + Math.random() * 0.6;
-      this.mesh.setColorAt(k, this.col.setRGB(v, v * 0.98, v * 0.94));
+      if (glass) this.col.setRGB(v * 0.55, v * 1.05, v * 1.1); else this.col.setRGB(v, v * 0.98, v * 0.94);   // 玻璃碎片偏青白
+      this.mesh.setColorAt(k, this.col);
     }
     if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
   }
