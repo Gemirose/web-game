@@ -107,7 +107,7 @@ export const CONFIG = {
   tools: {
     reach: 5.0, hammerDamage: 1250, hammerCooldown: 0.38, maxCharges: 16,
     chargeRadius: 3.6, chargeEnergy: 5200, delays: [0, 0.4, 0.8, 1.2, 2.0],
-    holdToDetonate: 0.7, requireSafeDistance: true, safeMargin: 7,
+    holdToDetonate: 0.7, requireSafeDistance: false, safeMargin: 7,
   },
 
   /* ───────── 玩家 / 相机 ───────── */
