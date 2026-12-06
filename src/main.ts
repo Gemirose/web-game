@@ -139,7 +139,7 @@ const hooks: BuildingHooks = {
     ui.toast(ev.mode === FailMode.Overturn ? '楼体失稳 · 倾覆' : ev.mode === FailMode.SlabPunch ? '楼板被炸穿' : '楼体失稳 · 压溃', 2600);
   },
   onToast: m => ui.toast(m),
-  onCabinDetached: () => world?.requestEvac('电梯随楼体脱离，已把你撤离到安全区'),
+  onCabinDetached: () => ui.toast('电梯随楼体脱离'),
   onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, Math.min(1.2, sp * 0.05)); ui.toast('电梯坠毁'); },
 };
 
@@ -292,8 +292,6 @@ function frame(tNow: number): void {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
     player.update(dt, input.move.x, input.move.y, input.sprint, world.walk);
-    const evac = world.evacuateCheck(player.x, player.z);
-    if (evac) { const s = world.safeSpot(player.x, player.z); player.teleport(s.x, s.y, s.z); ui.toast(evac, 3000); }
     refreshLiftPanel();
     if ((input.useHeld || ui.useHeld) && tool === 0) useTool();          // 按住连击锤
   }
