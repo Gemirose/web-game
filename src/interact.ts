@@ -36,14 +36,5 @@ export function findInteraction(c: InteractCtx): Interaction | null {
     }
   }
 
-  /* 2) 完成任务（楼塌完且静止后） */
-  const act = world.active();
-  if (act && c.canFinish) return { id: 'finish', label: '完成任务 · 清理场地', run: () => c.onFinish() };
-
-  /* 3) 接任务：走近休眠的可拆建筑，且当前没有激活中的 */
-  if (!act) {
-    const offer = world.activation.nearestOffer(p.x, p.z);
-    if (offer) return { id: 'accept', label: `接任务 · 拆除${offer.lot.name}`, run: () => c.onActivate(offer) };
-  }
   return null;
 }

@@ -66,13 +66,13 @@ function aimRay(): void {
   const cp = Math.cos(player.pitch);
   aimD.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
 }
-const activeB = (): Building | null => world.active();
+const activeB = (): Building | null => { let best: Building | null = null, bd = 1e9; for (const b of world.activation.all()) { if (b.mode !== 'active') continue; const d = Math.hypot(b.lot.x - player.x, b.lot.z - player.z); if (d < bd) { bd = d; best = b; } } return best; };
 
 /* ───────────────────────── 工具 ───────────────────────── */
 function useTool(): void {
   if (!started) return;
   const b = activeB(), T = CONFIG.tools;
-  if (!b) { ui.toast('先走近一栋可拆的楼，点交互键「接任务」'); return; }
+  if (!b) { ui.toast('附近没有可拆的楼'); return; }
   if (tool === 0) {
     const t = performance.now() / 1000;
     if (t < nextHammer) return;
@@ -95,7 +95,7 @@ function refreshChargeUi(): void { const b = activeB(); ui.setCharges(b?.chargeC
 function detonate(): void {
   if (!started) return;
   const b = activeB();
-  if (!b) { ui.toast('没有激活的建筑'); return; }
+  if (!b) { ui.toast('附近没有可拆的楼'); return; }
   if (CONFIG.tools.requireSafeDistance && !b.isSafe(player.x, player.z)) { ui.toast('先退到金色安全线外再引爆'); return; }
   const n = b.detonate();
   if (n === 0) ui.toast('还没有布雷'); else if (n < 0) ui.toast('引爆序列进行中'); else ui.toast(`引爆序列启动 · ${n} 枚`);
@@ -109,7 +109,7 @@ function computeInteraction(): Interaction | null {
   const a = activeB();
   return findInteraction({
     world, player, aim: aimD, eye: aimO,
-    canFinish: !!a && a.failed && !perf.collapseActive && !a.isActive(),
+    canFinish: false,
     onActivate: b => {
       const t0 = performance.now(), r = world.activation.activate(b.lot.id);
       if (r === 'ok') { setTool(0); refreshChargeUi(); ui.toast(`任务开始：${b.lot.name}（激活耗时 ${(performance.now() - t0).toFixed(0)}ms）`, 3200); }
@@ -156,7 +156,7 @@ const hooks: BuildingHooks = {
     ui.toast(ev.mode === FailMode.Overturn ? '楼体失稳 · 倾覆' : ev.mode === FailMode.SlabPunch ? '楼板被炸穿' : '楼体失稳 · 压溃', 2600);
   },
   onToast: m => ui.toast(m),
-  onCabinDetached: () => { if (player.riding) world.requestEvac('电梯随楼体脱离！已把你撤离到安全区'); else ui.toast('电梯随楼体一起坠落', 2400); },
+  onCabinDetached: () => ui.toast('电梯随楼体一起坠落', 2400),
   onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, 0.9); fx.dust.emit(x, y + 0.6, z, Math.round(40 * (tier.dust / 1400)), { speed: 4, size: 2.4, life: 5 }); ui.toast(`电梯坠毁（撞击 ${sp.toFixed(0)} m/s）`, 2600); },
 };
 
@@ -220,8 +220,6 @@ function frame(tNow: number): void {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
     player.update(dt, input.move.x, input.move.y, input.sprint, world.walk);
-    const reason = world.evacuateCheck(player.x, player.z);
-    if (reason) { const s = world.safeSpot(player.x, player.z); player.teleport(s.x, s.y, s.z); ui.toast(reason, 2800); }
     if ((input.useHeld || ui.useHeld) && tool === 0) useTool();
   }
   shake = Math.max(0, shake - dt * CONFIG.look.shakeDecay * (0.35 + shake));
@@ -304,7 +302,7 @@ function updateHud(): void {
   const a = activeB();
   let text: string;
   if (a) text = !a.failed ? `任务：拆除「${a.lot.name}」 · 布雷/锤击 → 退到金线外 → 长按引爆` : (perf.collapseActive || a.isActive()) ? '坍塌中…' : '拆除完成：点交互键「完成任务」';
-  else { const o = world.activation.nearestOffer(player.x, player.z, 80); text = o ? `附近可拆：「${o.lot.name}」 · 走近后点交互键接任务` : '自由探索 · 地图可快速旅行 · 走近高亮的可拆建筑接任务'; }
+  else { const o = world.activation.nearestOffer(player.x, player.z, 80); text = o ? `附近可拆：「${o.lot.name}」 · 走近就能拆` : '自由探索 · 地图可快速旅行 · 走近可拆建筑直接拆'; }
   ui.setObjective(text);
 }
 

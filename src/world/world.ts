@@ -135,11 +135,12 @@ export class IslandWorld {
   /** 固定步长：激活楼的 求解器 → 共享 Rapier 步进；所有非废墟楼的电梯；扶梯踏步 */
   stepSim(dt: number, px: number, py: number, pz: number): { solver: number; physics: number } {
     let solver = 0, physics = 0;
-    const act = this.activation.active();
+    let anyActive = false;
     for (const b of this.activation.all()) {
       if (b.mode !== 'ruin' && Math.hypot(b.lot.x - px, b.lot.z - pz) < 200) b.stepElevator(dt, px, py, pz);
+      if (b.mode === 'active') { solver += b.preStep(dt).solver; anyActive = true; }
     }
-    if (act) { solver = act.preStep(dt).solver; this.d.physics.step(); physics = this.d.physics.stepMs; }
+    if (anyActive) { this.d.physics.step(); physics = this.d.physics.stepMs; }
     for (const { esc } of this.escalators) esc.update(dt);
     return { solver, physics };
   }

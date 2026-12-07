@@ -37,7 +37,7 @@ export class Activation {
   }
   private makeDormant(l: Lot): void {
     const b = new Building(this.env, { id: l.id, x: l.x, z: l.z, archetype: l.archetype!, name: l.name });
-    this.buildings.set(l.id, b); this.states.set(l.id, 'dormant'); this.scenery.setLotVisible(l.id, false);
+    this.buildings.set(l.id, b); b.activate(); this.states.set(l.id, 'active'); this.scenery.setLotVisible(l.id, false);
   }
   private makeProxy(l: Lot): void {
     this.buildings.get(l.id)?.dispose(); this.buildings.delete(l.id);
