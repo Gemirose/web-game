@@ -8,8 +8,6 @@
  */
 import * as THREE from 'three';
 import { CONFIG, type TierCfg } from './config.js';
-import type { Rect } from './layout.js';
-import { dashTexture } from './textures.js';
 
 const C = (hex: string) => new THREE.Color(hex);
 export const PAL = {
@@ -35,11 +33,10 @@ export interface SceneKit {
   setIBL(on: boolean): void;
 }
 
-export function createSceneKit(renderer: THREE.WebGLRenderer, tier: TierCfg, foot?: Rect): SceneKit {
+export function createSceneKit(renderer: THREE.WebGLRenderer, tier: TierCfg): SceneKit {
   const L = CONFIG.look;
-  const FOG = L.fogDensity * 0.38;   // 海岛尺度调淡（沿用 v4 实测值），否则 300m 外糊成一片
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(PAL.fogCold.clone(), FOG);
+  scene.fog = new THREE.FogExp2(PAL.fogCold.clone(), L.fogDensity);
   scene.background = PAL.fogCold.clone();
   const camera = new THREE.PerspectiveCamera(CONFIG.camera.fovLandscape, 1, CONFIG.camera.near, CONFIG.camera.far);
   camera.rotation.order = 'YXZ';
@@ -90,7 +87,7 @@ export function createSceneKit(renderer: THREE.WebGLRenderer, tier: TierCfg, foo
   scene.add(sky);
 
   let iblOn = tier.envMap;
-  function setIBL(on: boolean): void { iblOn = on; hemi.intensity = on ? 0.2 : L.hemiIntensity * 1.6;   /* 无 IBL 时补回亮度 */ if (scene.environment) (scene as unknown as { environmentIntensity?: number }).environmentIntensity = L.envIntensity; }
+  function setIBL(on: boolean): void { iblOn = on; hemi.intensity = on ? 0.2 : L.hemiIntensity; if (scene.environment) (scene as unknown as { environmentIntensity?: number }).environmentIntensity = L.envIntensity; }
   function captureEnv(r: THREE.WebGLRenderer): void {
     if (!tier.envMap) return;
     const pm = new THREE.PMREMGenerator(r);
@@ -100,26 +97,12 @@ export function createSceneKit(renderer: THREE.WebGLRenderer, tier: TierCfg, foo
     setIBL(true);
   }
 
-  /* ---- 安全线：金色虚线框（引爆前玩家必须在线外，沿用 v4） ---- */
-  if (foot) {
-    const m = CONFIG.tools.safeMargin;
-    const sx0 = foot.minX - m, sx1 = foot.maxX + m, sz0 = foot.minZ - m, sz1 = foot.maxZ + m;
-    const dash = dashTexture();
-    const ribbon = (cx: number, cz: number, len: number, rotY: number) => {
-      const t = dash.clone(); t.needsUpdate = true; t.repeat.set(len / 1.6, 1);
-      const r = new THREE.Mesh(new THREE.PlaneGeometry(len, 0.22), new THREE.MeshBasicMaterial({ map: t, transparent: true, opacity: 0.85, depthWrite: false }));
-      r.rotation.set(-Math.PI / 2, 0, rotY); r.position.set(cx, 0.15, cz); scene.add(r);
-    };
-    ribbon((sx0 + sx1) / 2, sz0, sx1 - sx0, 0); ribbon((sx0 + sx1) / 2, sz1, sx1 - sx0, 0);
-    ribbon(sx0, (sz0 + sz1) / 2, sz1 - sz0, Math.PI / 2); ribbon(sx1, (sz0 + sz1) / 2, sz1 - sz0, Math.PI / 2);
-  }
-
   /* ---- 情绪 ---- */
   const fog = scene.fog as THREE.FogExp2, u = skyMat.uniforms;
   function setMood(k: number): void {
     k = Math.max(0, Math.min(1, k));
     (scene.background as THREE.Color).copy(PAL.fogCold).lerp(PAL.fogGold, k);
-    fog.color.copy(PAL.fogCold).lerp(PAL.fogGold, k); fog.density = FOG * (1 + 1.1 * k);
+    fog.color.copy(PAL.fogCold).lerp(PAL.fogGold, k); fog.density = L.fogDensity * (1 + 1.1 * k);
     u.uFog.value.copy(fog.color);
     sun.color.copy(PAL.sunCold).lerp(PAL.sunGold, k); sun.intensity = L.sunIntensity * (1 - 0.25 * k);
     hemi.color.copy(PAL.hemiSkyCold).lerp(PAL.hemiSkyGold, k);

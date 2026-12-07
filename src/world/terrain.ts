@@ -38,10 +38,15 @@ export class Terrain {
     }
     return f;
   }
+  private uwCache = new Map<string, boolean>();
   private underwater(ix: number, iz: number): boolean {
-    const S = T.chunk;
-    for (let a = 0; a <= 2; a++) for (let b = 0; b <= 2; b++) if (heightAt(ix * S + a * S / 2, iz * S + b * S / 2) > -14) return false;
-    return true;
+    const k = `${ix},${iz}`; let r = this.uwCache.get(k);
+    if (r === undefined) {                                  // 世界是静态的：每块只判一次，之后查表
+      const S = T.chunk; r = true;
+      for (let a = 0; a <= 2 && r; a++) for (let b = 0; b <= 2; b++) if (heightAt(ix * S + a * S / 2, iz * S + b * S / 2) > -14) { r = false; break; }
+      this.uwCache.set(k, r);
+    }
+    return r;
   }
 
   /** 每帧调用：按玩家位置补建/回收；最多处理 perFrame 个块 */
@@ -78,28 +83,31 @@ export class Terrain {
   prewarm(px: number, pz: number): void { for (let i = 0; i < 400; i++) { this.lastX = 1e9; this.update(px, pz); if (!this.pendingWork) break; } }
 
   private build(ix: number, iz: number, lod: number): THREE.Mesh {
-    const S = T.chunk, res = lod === 3 ? 2 : T.res[lod], x0 = ix * S, z0 = iz * S, step = S / res, n = res + 1;
+    const S = T.chunk, res = lod === 3 ? 2 : T.res[lod], x0 = ix * S, z0 = iz * S, step = S / res, n = res + 1, w = n + 2;
     const nv = n * n, edge = 4 * res, total = nv + edge;
+    // 高度网格多算一圈邻点（-1..n）：每个顶点只调用 1 次 heightAt，法线与坡度用相邻点差分得到
+    const H = new Float32Array(w * w);
+    for (let j = -1; j <= n; j++) for (let i = -1; i <= n; i++) H[(j + 1) * w + (i + 1)] = heightAt(x0 + i * step, z0 + j * step);
+    const hAt = (i: number, j: number) => H[(j + 1) * w + (i + 1)];
     const pos = new Float32Array(total * 3), nor = new Float32Array(total * 3), col = new Float32Array(total * 3);
     const tmp = new THREE.Color();
-    const e = Math.max(1, step * 0.5);
-    const put = (vi: number, x: number, h: number, z: number, skirt: number) => {
+    const put = (vi: number, i: number, j: number, skirt: number) => {
+      const x = x0 + i * step, z = z0 + j * step, h = hAt(i, j);
       pos[3 * vi] = x; pos[3 * vi + 1] = h - skirt; pos[3 * vi + 2] = z;
-      const nx = heightAt(x - e, z) - heightAt(x + e, z), nz = heightAt(x, z - e) - heightAt(x, z + e), l = Math.hypot(nx, 2 * e, nz);
-      nor[3 * vi] = nx / l; nor[3 * vi + 1] = 2 * e / l; nor[3 * vi + 2] = nz / l;
-      const sl = Math.hypot(nx, nz) / (2 * e), sf = surfaceAt(x, z, h, sl);
+      const nx = hAt(i - 1, j) - hAt(i + 1, j), nz = hAt(i, j - 1) - hAt(i, j + 1), l = Math.hypot(nx, 2 * step, nz);
+      nor[3 * vi] = nx / l; nor[3 * vi + 1] = 2 * step / l; nor[3 * vi + 2] = nz / l;
+      const sl = Math.hypot(nx, nz) / (2 * step), sf = surfaceAt(x, z, h, sl);
       tmp.copy(COLORS[sf]);
       if (sf === 0 && h < 0.5) tmp.lerp(WET, Math.min(1, (0.5 - h) / 1.5));                 // 潮湿的沙
       const v = 0.9 + vnoise(x * 0.09, z * 0.09) * 0.2;                                    // 低频色斑，避免一整片同色
       col[3 * vi] = tmp.r * v; col[3 * vi + 1] = tmp.g * v; col[3 * vi + 2] = tmp.b * v;
     };
-    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const x = x0 + i * step, z = z0 + j * step; put(j * n + i, x, heightAt(x, z), z, 0); }
-    // 裙边：沿四条边各复制一圈向下的顶点
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(j * n + i, i, j, 0);
+    // 裙边：沿四条边各复制一圈向下的顶点，遮住相邻块 LOD 不同造成的接缝
     const sk = T.skirt; let vi = nv;
     const skirtIdx: number[][] = [[], [], [], []];
     for (let i = 0; i < n - 1; i++) {
-      const a = [[i, 0], [i, n - 1], [0, i], [n - 1, i]];
-      a.forEach(([ci, cj], s) => { const x = x0 + ci * step, z = z0 + cj * step; put(vi, x, heightAt(x, z), z, sk); skirtIdx[s][i] = vi++; });
+      [[i, 0], [i, n - 1], [0, i], [n - 1, i]].forEach(([ci, cj], s) => { put(vi, ci, cj, sk); skirtIdx[s][i] = vi++; });
     }
     const idx: number[] = [];
     for (let j = 0; j < res; j++) for (let i = 0; i < res; i++) { const a = j * n + i, b = a + 1, c = a + n, d = c + 1; idx.push(a, c, b, b, c, d); }
@@ -118,6 +126,6 @@ export class Terrain {
     return m;
   }
 
-  dispose(): void { for (const c of this.chunks.values()) c.mesh.geometry.dispose(); this.chunks.clear(); this.mat.dispose(); }
+    dispose(): void { for (const c of this.chunks.values()) c.mesh.geometry.dispose(); this.chunks.clear(); this.mat.dispose(); }
 }
 void slopeAt;

@@ -101,6 +101,7 @@ export class IslandWorld {
     walls: (x, z, feetY, out) => {
       for (const b of this.activation.all()) b.walls(x, z, feetY, out);
       for (const { esc } of this.escalators) for (const r of esc.rails()) if (x > r.minX - 3 && x < r.maxX + 3 && z > r.minZ - 3 && z < r.maxZ + 3) out.push(r);
+      if (x > 100 && x < 111 && z > 6 && z < 15) out.push({ minX: 104.5, maxX: 105.7, minZ: DECK.z1, maxZ: 14.2 });   // 两部扶梯之间的隔断，防止挤进缝里掉下去
       this.deckWalls(feetY, x, z, out);
     },
     groundY: (x, z, feetY) => {

@@ -1,29 +1,27 @@
 /**
- * main.ts — 启动、主循环、工具接线、画质分档、坍塌期性能采集
+ * main.ts — 启动、主循环、工具接线、画质分档（含动态分辨率）、坍塌期性能采集（v2：开放世界海岛）
  *
  * 每帧顺序：
- *   输入 → 玩家/相机 → 固定步长模拟（定时雷 → solver.update → 事件分发/转刚体 → Rapier 步进）
- *   → 刚体位姿同步到网格 → 粒子 → 情绪(冷净↔暖金) → 渲染（场景一遍 + 手持模型一遍）→ 面板
- * 固定步长 1/60：一帧里补的步数有上限（画质档里配置），补不动时模拟变慢而不是死循环（面板会亮"⚠模拟变慢"）。
+ *   输入 → 玩家（三维行走：地形/楼板/扶梯/电梯）→ 撤离检查 → 固定步长模拟（激活楼：定时雷→solver→事件→共享 Rapier 步进；
+ *   所有非废墟楼：电梯控制器；扶梯踏步）→ 网格同步 → 世界流式（地形块/海面/楼群 LOD）→ 粒子 → 情绪 → 渲染（场景 + 手持模型）→ 面板
+ * 固定步长 1/60：一帧里补的步数有上限（画质档），补不动时模拟变慢而不是死循环（面板亮"⚠模拟变慢"）。
  */
 import * as THREE from 'three';
 import * as RAPIER from '@dimforge/rapier3d-compat';
 import { CONFIG, type TierName } from './config.js';
 import { FailMode } from './structure-solver.js';
-import { buildLayout } from './layout.js';
 import { createSceneKit, type SceneKit } from './scene.js';
+import { MaterialKit } from './materials.js';
 import { ViewModel } from './viewmodel.js';
 import { Bits, DustSystem, Flashes, type Fx } from './dust.js';
-import { Building, type BuildingHooks } from './building.js';
-import { Player } from './player.js';
-import { heightAt } from './world/island.js';
-import { IslandWorld } from './world/world.js';
+import type { Building, BuildingHooks } from './building.js';
 import { PhysicsWorld } from './physics.js';
+import { IslandWorld } from './world/world.js';
+import { Player } from './player.js';
 import { Input } from './input.js';
-import { findInteraction, type Interaction } from './interact.js';
 import { UI, type ToolId } from './ui.js';
 import { Perf } from './perf.js';
-import { MaterialKit } from './materials.js';
+import { findInteraction, type Interaction } from './interact.js';
 
 const DT = CONFIG.sim.dt;
 const $ = (id: string) => document.getElementById(id)!;
@@ -43,16 +41,9 @@ function pickInitialTier(): TierName {
 }
 
 /* ───────────────────────── 全局状态 ───────────────────────── */
-let ui: UI;
-let renderer: THREE.WebGLRenderer;
-let kit: SceneKit;
-let vm: ViewModel;
-let fx: Fx;
-let world: IslandWorld;
-let physics: PhysicsWorld;
-let mats: MaterialKit;
+let ui: UI; let renderer: THREE.WebGLRenderer; let kit: SceneKit; let vm: ViewModel; let fx: Fx;
+let mats: MaterialKit; let physics: PhysicsWorld; let world: IslandWorld; let input: Input;
 const player = new Player();
-let input: Input;
 const perf = new Perf();
 
 let tierName: TierName = pickInitialTier();
@@ -60,81 +51,103 @@ let tierAuto = CONFIG.quality.initial === 'auto';
 let tier = CONFIG.tiers[tierName];
 let dpr = 1, resScale = 1;
 
-let tool: ToolId = 0;
-let delayIdx = 1;
-let xray = false;
-let started = false;
-let nextHammer = 0;
-let mood = 0, moodShown = 0, shake = 0;
-let lagging = false;
-let simAcc = 0;                       // 固定步长累加器
-
-let lastT = 0, skipFrame = true;
-let hoverTick = 0, chargeUiT = 0, uiT = 0, interactT = 0;
+let tool: ToolId = 0, delayIdx = 1, xray = false, started = false, nextHammer = 0;
+let mood = 0, moodShown = 0, shake = 0, lagging = false, simAcc = 0;
+let lastT = 0, skipFrame = true, hoverTick = 0, chargeUiT = 0, uiT = 0, interactT = 0;
+let collapseT = 0, quiet = 0;
+let qFrames = 0, qT0 = 0, qStrikes = 0, graceUntil = 0;
 let drFrames = 0, drT0 = 0, drMs = 0;
 let interaction: Interaction | null = null;
 let ridingBuilding: Building | null = null;
-let collapseT = 0, quiet = 0;
-let qFrames = 0, qT0 = 0, qStrikes = 0, graceUntil = 0;
 
 const aimO = new THREE.Vector3(), aimD = new THREE.Vector3();
-
-/* ───────────────────────── 瞄准 / 工具 ───────────────────────── */
 function aimRay(): void {
   aimO.set(player.x, player.eyeY(), player.z);
   const cp = Math.cos(player.pitch);
   aimD.set(-Math.sin(player.yaw) * cp, Math.sin(player.pitch), -Math.cos(player.yaw) * cp);
 }
+const activeB = (): Building | null => world.active();
 
-const targetBuilding = (): Building | null => world.activation.nearest(player.x, player.z);
-
+/* ───────────────────────── 工具 ───────────────────────── */
 function useTool(): void {
   if (!started) return;
-  const T = CONFIG.tools;
+  const b = activeB(), T = CONFIG.tools;
+  if (!b) { ui.toast('先走近一栋可拆的楼，点交互键「接任务」'); return; }
   if (tool === 0) {
     const t = performance.now() / 1000;
     if (t < nextHammer) return;
     nextHammer = t + T.hammerCooldown;
-    vm.swing(() => {                                         // 砸下瞬间才取射线，命中与画面同步
-      aimRay();
-      const b = targetBuilding(); if (!b) return;
-      const p = b.pick(aimO, aimD, T.reach);
-      if (p) b.hammer(p);
-    });
+    vm.swing(() => { aimRay(); const p = b.pick(aimO, aimD, T.reach); if (p) b.hammer(p); });
   } else {
     aimRay();
-    const b = targetBuilding(); if (!b) return;
     const p = b.pick(aimO, aimD, T.reach);
-    if (!p) { ui.toast('靠近一点，对准柱子、楼板或墙'); return; }
+    if (!p) { ui.toast('靠近一点，对准柱子、井壁、楼板或墙'); return; }
     const r = b.placeCharge(p, T.delays[delayIdx]);
     if (r === 'full') ui.toast('装药已满'); else if (r === 'armed') ui.toast('引爆序列进行中，不能再布雷');
     else { vm.punch(); refreshChargeUi(); }
   }
 }
-
 function setTool(t: ToolId): void { tool = t; ui.setTool(t); vm.setTool(t); }
-function setXray(on: boolean): void { xray = on; for (const b of world.activation.all()) b.setXray(on); ui.setXray(on); }
+function setXray(on: boolean): void { xray = on; for (const b of world.activation.all()) b.setXray(on && b.mode === 'active'); ui.setXray(on); }
 function cycleDelay(): void { delayIdx = (delayIdx + 1) % CONFIG.tools.delays.length; refreshChargeUi(); ui.toast(`新装药延时 ${CONFIG.tools.delays[delayIdx].toFixed(1)} 秒`); }
-function refreshChargeUi(): void { const b = targetBuilding(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
+function refreshChargeUi(): void { const b = activeB(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
 
 function detonate(): void {
   if (!started) return;
-  const b = targetBuilding(); if (!b) return;
+  const b = activeB();
+  if (!b) { ui.toast('没有激活的建筑'); return; }
   if (CONFIG.tools.requireSafeDistance && !b.isSafe(player.x, player.z)) { ui.toast('先退到金色安全线外再引爆'); return; }
   const n = b.detonate();
   if (n === 0) ui.toast('还没有布雷'); else if (n < 0) ui.toast('引爆序列进行中'); else ui.toast(`引爆序列启动 · ${n} 枚`);
   refreshChargeUi();
 }
 
-/* ───────────────────────── 建筑钩子（相机抖动 / 情绪 / 坍塌计时） ───────────────────────── */
+/* ───────────────────────── 任务：接 / 完成 / 重置 / 旅行 ───────────────────────── */
+function doAction(): void { interaction = computeInteraction(); interaction?.run(); }
+function computeInteraction(): Interaction | null {
+  aimRay();
+  const a = activeB();
+  return findInteraction({
+    world, player, aim: aimD, eye: aimO,
+    canFinish: !!a && a.failed && !perf.collapseActive && !a.isActive(),
+    onActivate: b => {
+      const t0 = performance.now(), r = world.activation.activate(b.lot.id);
+      if (r === 'ok') { setTool(0); refreshChargeUi(); ui.toast(`任务开始：${b.lot.name}（激活耗时 ${(performance.now() - t0).toFixed(0)}ms）`, 3200); }
+      else ui.toast(r === 'busy' ? '先完成当前任务' : '这栋楼现在不能激活');
+    },
+    onFinish: () => { if (world.activation.finishActive()) { ui.toast('任务完成：废墟已固化，求解器与物理已回收', 3200); refreshChargeUi(); } },
+    toast: m => ui.toast(m),
+  });
+}
+function resetNearest(): void {
+  const a = activeB();
+  let id = a?.lot.id ?? null, bd = 160;
+  if (!id) for (const b of world.activation.all()) { const d = Math.hypot(b.lot.x - player.x, b.lot.z - player.z); if (d < bd) { bd = d; id = b.lot.id; } }
+  if (!id) { ui.toast('附近没有可重置的地块'); return; }
+  world.activation.reset(id); perf.collapseActive = false; setXray(false); refreshChargeUi();
+  const s = world.safeSpot(player.x, player.z); player.teleport(s.x, s.y, s.z);
+  ui.toast('地块已重置');
+}
+function travel(id: string): void {
+  const d = world.destinations.find(x => x.id === id); if (!d) return;
+  const y = Math.max(0, world.sampleHeight(d.x, d.z));
+  player.teleport(d.x, y, d.z); player.yaw = 0; player.pitch = 0;
+  world.activation.update(d.x, d.z, true); world.terrain.prewarm(d.x, d.z);
+  ui.hideMap(); ui.toast(`已到达：${d.name}`);
+}
+function openMap(): void {
+  ui.showMap({
+    dest: world.destinations, lots: world.plan.lots.map(l => ({ x: l.x, z: l.z, w: l.w, d: l.d, zone: l.zone })),
+    player: { x: player.x, z: player.z, yaw: player.yaw }, height: (x, z) => world.sampleHeight(x, z),
+  });
+}
+
+/* ───────────────────────── 建筑钩子 ───────────────────────── */
 function addShake(x: number, y: number, z: number, s: number): void {
   const d = Math.hypot(x - player.x, y - player.eyeY(), z - player.z);
   shake = Math.max(shake, Math.min(1.2, s / (1 + d * 0.09)));
 }
-function startCollapse(): void {
-  if (perf.collapseActive) return;
-  perf.beginCollapse(); collapseT = 0; quiet = 0;
-}
+function startCollapse(): void { if (perf.collapseActive) return; perf.beginCollapse(); collapseT = 0; quiet = 0; }
 const hooks: BuildingHooks = {
   onBlast: (x, y, z) => { addShake(x, y, z, 1.1); mood = Math.min(1, mood + 0.45); startCollapse(); },
   onImpact: (x, y, z, s) => addShake(x, y, z, s),
@@ -143,90 +156,39 @@ const hooks: BuildingHooks = {
     ui.toast(ev.mode === FailMode.Overturn ? '楼体失稳 · 倾覆' : ev.mode === FailMode.SlabPunch ? '楼板被炸穿' : '楼体失稳 · 压溃', 2600);
   },
   onToast: m => ui.toast(m),
-  onCabinDetached: () => ui.toast('电梯随楼体脱离'),
-  onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, Math.min(1.2, Math.max(0.55, sp * 0.05))); fx.dust.emit(x, y + 0.6, z, Math.round(40 * (tier.dust / 1400)), { speed: 4, size: 2.4, life: 5 }); ui.toast(`电梯坠毁（撞击 ${sp.toFixed(0)} m/s）`, 2600); },
+  onCabinDetached: () => { if (player.riding) world.requestEvac('电梯随楼体脱离！已把你撤离到安全区'); else ui.toast('电梯随楼体一起坠落', 2400); },
+  onCabinCrash: (sp, x, y, z) => { addShake(x, y, z, 0.9); fx.dust.emit(x, y + 0.6, z, Math.round(40 * (tier.dust / 1400)), { speed: 4, size: 2.4, life: 5 }); ui.toast(`电梯坠毁（撞击 ${sp.toFixed(0)} m/s）`, 2600); },
 };
 
-
-
-/* ───────────────────────── 电梯交互 / 地图 / 快速旅行 ───────────────────────── */
-function computeInteraction(): Interaction | null {
-  aimRay();
-  return findInteraction({ world, player, aim: aimD, eye: aimO, toast: m => ui.toast(m) });
-}
-function doAction(): void { interaction = computeInteraction(); interaction?.run(); }
-function openMap(): void {
-  ui.showMap({
-    dest: world.destinations.map(d => ({ ...d, name: d.name.replace(/^任务 · /, '') })),
-    lots: world.plan.lots.map(l => ({ x: l.x, z: l.z, w: l.w, d: l.d, zone: l.zone })),
-    player: { x: player.x, z: player.z, yaw: player.yaw }, height: (x, z) => world.sampleHeight(x, z),
-  });
-}
-function travel(id: string): void {
-  const d = world.destinations.find(x => x.id === id); if (!d) return;
-  player.teleport(d.x, Math.max(0, world.sampleHeight(d.x, d.z)), d.z);
-  player.yaw = 0; player.pitch = 0;
-  world.prewarm(d.x, d.z);
-  ui.hideMap(); ui.toast(`已到达：${d.name.replace(/^任务 · /, '')}`);
-}
-function updateElevatorHud(): void {
-  ridingBuilding = null;
-  for (const b of world.activation.all()) if (b.isRiding) { ridingBuilding = b; break; }
-  if (!ridingBuilding) { ui.updateElevator(null); return; }
-  const e = ridingBuilding.elevator;
-  ui.updateElevator({ floors: e.floors, car: e.car, current: e.displayFloor(), dir: e.dir, status: e.status, door: e.door });
-}
-
-/* ───────────────────────── 局生命周期 ───────────────────────── */
-function newGame(): void {
-  const sp = CONFIG.world.spawn;
-  player.teleport(sp.x, heightAt(sp.x, sp.z), sp.z);
-  player.yaw = 0; player.pitch = 0;
-  world.prewarm(player.x, player.z);
-  setXray(false); setTool(0);
-  mood = moodShown = shake = 0; simAcc = 0; kit.setMood(0);
-  perf.collapseActive = false;
-  interaction = null; ridingBuilding = null;
-  ui.setAction(null); ui.updateElevator(null);
-  refreshChargeUi();
-}
-function restart(): void {
-  for (const l of world.plan.lots) if (l.archetype) world.activation.reset(l.id);
-  newGame();
-  ui.toast('已重开');
-}
-
-/* ───────────────────────── 画质：应用 / 自动降档 ───────────────────────── */
+/* ───────────────────────── 画质：应用 / 自动降档 / 动态分辨率 ───────────────────────── */
 function resize(): void {
-  const c = renderer.domElement;
-  const w = Math.max(1, c.clientWidth), h = Math.max(1, c.clientHeight);     // 以画布实际 CSS 尺寸为准，避免 iOS 地址栏伸缩造成拉伸
+  const c = renderer.domElement, w = Math.max(1, c.clientWidth), h = Math.max(1, c.clientHeight);
   dpr = Math.min(devicePixelRatio || 1, tier.dprMax) * resScale;
-  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false);
-  kit.resize(w, h);
+  renderer.setPixelRatio(dpr); renderer.setSize(w, h, false); kit.resize(w, h);
 }
 function applyTier(name: TierName): void {
   if (name !== tierName && perf.collapseActive) perf.markTierChanged();
   tierName = name; tier = CONFIG.tiers[name];
-  kit.applyTier(tier); kit.setIBL(tier.envMap); mats.setIBL(tier.envMap); fx.dust.setCapacity(tier.dust); fx.bits.setCapacity(tier.bits);
+  kit.applyTier(tier); mats.setIBL(tier.envMap && !!kit.scene.environment);
+  fx.dust.setCapacity(tier.dust); fx.bits.setCapacity(tier.bits);
   if (world) world.setTier(tier);
-  resScale = 1; resize();
-  ui.setQuality(tier.label, tierAuto);
+  resScale = 1; resize(); ui.setQuality(tier.label, tierAuto);
   graceUntil = performance.now() + CONFIG.quality.graceSec * 1000; qFrames = 0; qT0 = performance.now(); qStrikes = 0; drFrames = 0; drT0 = performance.now(); drMs = 0;
 }
 function cycleQuality(): void {
   const order: (TierName | 'auto')[] = ['auto', 'high', 'mid', 'low'];
-  const cur = tierAuto ? 'auto' : tierName;
-  const next = order[(order.indexOf(cur) + 1) % order.length];
+  const next = order[(order.indexOf(tierAuto ? 'auto' : tierName) + 1) % order.length];
   if (next === 'auto') { tierAuto = true; applyTier(tierName); ui.toast('画质：自动（只降不升）'); }
   else { tierAuto = false; applyTier(next); ui.toast(`画质：${CONFIG.tiers[next].label}`); }
 }
 function autoQuality(now: number, frameMs: number): void {
   const Q = CONFIG.quality;
   if (perf.collapseActive || now < graceUntil || !started) { qFrames = 0; qT0 = now; drFrames = 0; drT0 = now; drMs = 0; return; }
+  // 动态分辨率：先用 DPR 缩放吸收波动（每秒评估一次，±0.05），比换档平滑
   if (tierAuto && Q.dynRes.enabled) {
     drFrames++; drMs += frameMs;
     if ((now - drT0) / 1000 >= Q.dynRes.evalSec) {
-      const avg = drMs / Math.max(1, drFrames); drFrames = 0; drMs = 0; drT0 = now;
+      const avg = drMs / drFrames; drFrames = 0; drMs = 0; drT0 = now;
       if (avg > Q.dynRes.downMs && resScale > Q.dynRes.min) { resScale = Math.max(Q.dynRes.min, resScale - Q.dynRes.step); resize(); }
       else if (avg < Q.dynRes.upMs && resScale < 1) { resScale = Math.min(1, resScale + Q.dynRes.step); resize(); }
     }
@@ -235,48 +197,49 @@ function autoQuality(now: number, frameMs: number): void {
   qFrames++;
   const el = (now - qT0) / 1000;
   if (el < Q.windowSec) return;
-  const fps = qFrames / el;
-  qFrames = 0; qT0 = now;
-  qStrikes = fps < Q.downFps && resScale <= Q.dynRes.min + 1e-6 ? qStrikes + 1 : 0;
+  const fps = qFrames / el; qFrames = 0; qT0 = now;
+  qStrikes = fps < Q.downFps && resScale <= Q.dynRes.min + 1e-6 ? qStrikes + 1 : 0;       // 分辨率已降到底仍不够，才降档
   if (qStrikes >= Q.strikes && tierName !== 'low') {
     const next: TierName = tierName === 'high' ? 'mid' : 'low';
     applyTier(next); ui.toast(`帧率偏低（${fps.toFixed(0)}），自动降到「${CONFIG.tiers[next].label}」档`, 2600);
   }
 }
+
 /* ───────────────────────── 主循环 ───────────────────────── */
 function frame(tNow: number): void {
   requestAnimationFrame(frame);
   const cpu0 = performance.now();
-  if (skipFrame) { lastT = tNow; skipFrame = false; return; }          // 切回标签页后的第一帧不计入统计
+  if (skipFrame) { lastT = tNow; skipFrame = false; return; }
   const raw = tNow - lastT; lastT = tNow;
   perf.frame(raw);
   const dt = Math.min(raw / 1000, 0.1);
 
-  /* 1) 输入 → 玩家 → 相机 */
+  /* 1) 输入 → 玩家 → 撤离 → 相机 */
   const i0 = performance.now();
   if (started) {
     input.update();
     const lk = input.takeLook(); player.look(lk.x, lk.y);
     player.update(dt, input.move.x, input.move.y, input.sprint, world.walk);
-    if ((input.useHeld || ui.useHeld) && tool === 0) useTool();          // 按住连击锤
+    const reason = world.evacuateCheck(player.x, player.z);
+    if (reason) { const s = world.safeSpot(player.x, player.z); player.teleport(s.x, s.y, s.z); ui.toast(reason, 2800); }
+    if ((input.useHeld || ui.useHeld) && tool === 0) useTool();
   }
   shake = Math.max(0, shake - dt * CONFIG.look.shakeDecay * (0.35 + shake));
-  const amp = shake * shake * 0.16, r = () => (Math.random() - 0.5) * 2;
-  const cam = kit.camera;
-  cam.position.set(player.x + r() * amp, player.eyeY() + r() * amp, player.z + r() * amp);
+  const amp = shake * shake * 0.16, r = () => (Math.random() - 0.5) * 2, cam = kit.camera, ey = player.eyeY();
+  cam.position.set(player.x + r() * amp, ey + r() * amp, player.z + r() * amp);
   cam.rotation.set(player.pitch + r() * amp * 0.05, player.yaw + r() * amp * 0.05, r() * amp * 0.08);
   perf.setStage('input', performance.now() - i0);
 
   /* 2) 固定步长模拟 */
-  let acc = simAcc + dt;
-  let steps = 0, solverMs = 0, physMs = 0; lagging = false;
+  let acc = simAcc + dt, steps = 0, solverMs = 0, physMs = 0; lagging = false;
   while (acc >= DT) {
-    if (steps >= tier.maxSubSteps) { acc = 0; lagging = true; break; }   // 补不动：放弃积压，模拟变慢
+    if (steps >= tier.maxSubSteps) { acc = 0; lagging = true; break; }
     const t = world.stepSim(DT, player.x, player.y, player.z);
     solverMs += t.solver; physMs += t.physics;
     if (perf.collapseActive) {
-      perf.physSample(t.physics, targetBuilding()?.stats().bodies ?? 0);
-      collapseT += DT; quiet = targetBuilding()?.isActive() ? 0 : quiet + DT;
+      const a = activeB();
+      perf.physSample(t.physics, a?.stats().bodies ?? 0);
+      collapseT += DT; quiet = a && a.isActive() ? 0 : quiet + DT;
       if ((quiet >= CONFIG.sim.settleSeconds && collapseT > 1.5) || collapseT > CONFIG.sim.collapseTimeout) {
         const rep = perf.endCollapse(tier.label);
         if (rep) ui.toast(`坍塌结束 · P95 ${rep.p95.toFixed(1)}ms · 最大 ${rep.max.toFixed(1)}ms`, 3600);
@@ -287,67 +250,70 @@ function frame(tNow: number): void {
   simAcc = acc;
   perf.setStage('solver', solverMs); perf.setStage('physics', physMs);
 
-  /* 3) 刚体 → 网格；悬停瞄准 */
+  /* 3) 网格同步 · 世界流式 · 瞄准 */
   const s0 = performance.now();
-  world.update(player.x, player.z, cam.position.x, cam.position.z, moodShown);
   world.syncVisuals(dt);
-  if (started && !xray && (++hoverTick & 1) === 0) {
-    aimRay(); const b = targetBuilding(); const p = b?.pick(aimO, aimD, CONFIG.tools.reach) ?? null;
-    b?.setHover(p ? p.node : -1); ui.setCrosshair(!!p);
-  }
+  world.update(player.x, player.z, cam.position.x, cam.position.z, moodShown);
+  const a = activeB();
+  if (started && a && !xray && (++hoverTick & 1) === 0) { aimRay(); const p = a.pick(aimO, aimD, CONFIG.tools.reach); a.setHover(p ? p.node : -1); ui.setCrosshair(!!p); }
+  else if (!a && (++hoverTick & 7) === 0) ui.setCrosshair(false);
   fx.dust.update(); fx.bits.update(dt); fx.flash.update(dt);
   perf.setStage('sync', performance.now() - s0);
 
-  /* 4) 情绪：尘埃越多越"暖金浑浊"，之后慢慢褪回冷净 */
+  /* 4) 情绪 */
   mood = Math.min(1, mood + fx.dust.takeLevel() * 0.0007);
   mood = Math.max(0, mood - dt / CONFIG.look.moodDecaySec);
   moodShown += (mood - moodShown) * Math.min(1, dt * 2.5);
-  kit.setMood(moodShown);
-  kit.follow(player.x, player.eyeY(), player.z);
+  kit.setMood(moodShown); kit.follow(player.x, ey, player.z);
 
-  /* 5) 渲染：场景 + 手持模型（第二遍先清深度，贴墙不穿模） */
+  /* 5) 渲染 */
   const r0 = performance.now();
   vm.update(dt, cam, player.walkPhase, player.speed);
-  renderer.info.reset();
-  renderer.clear();
+  renderer.info.reset(); renderer.clear();
   renderer.render(kit.scene, cam);
-  renderer.clearDepth();
-  renderer.render(vm.scene, cam);
+  renderer.clearDepth(); renderer.render(vm.scene, cam);
   perf.setStage('render', performance.now() - r0);
   perf.cpuSample(performance.now() - cpu0);
 
-  /* 6) 面板与自动降档 */
+  /* 6) 低频 UI：交互键 / 目标 / 电梯面板 / 装药数 / 面板 / 自动降档 */
   interactT -= dt;
   if (started && interactT <= 0) { interactT = 0.12; interaction = computeInteraction(); ui.setAction(interaction ? interaction.label : null); }
   uiT -= dt;
-  if (uiT <= 0) { uiT = 0.1; updateElevatorHud(); }
+  if (uiT <= 0) { uiT = 0.1; updateHud(); }
   chargeUiT -= dt;
   if (chargeUiT <= 0) { refreshChargeUi(); chargeUiT = 0.25; }
   autoQuality(tNow, raw);
-  const st = targetBuilding()?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
+  const st = a?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
+  const modes = { dormant: 0, active: 0, ruin: 0 }; for (const b of world.activation.all()) modes[b.mode]++;
   ui.updateStats({
     tierLabel: tier.label, auto: tierAuto, dpr, res: `${Math.round(renderer.domElement.clientWidth * dpr)}×${Math.round(renderer.domElement.clientHeight * dpr)}`,
-    win: perf.window(),
-    cpu: { solver: perf.stage.solver, physics: perf.stage.physics, sync: perf.stage.sync, render: perf.stage.render, total: perf.stage.cpu, max: perf.cpuMax },
-    bodies: st.bodies, cap: tier.activeBodies, awake: st.awake,
-    draws: renderer.info.render.calls, tris: renderer.info.render.triangles,
+    win: perf.window(), cpu: { solver: perf.stage.solver, physics: perf.stage.physics, sync: perf.stage.sync, render: perf.stage.render, total: perf.stage.cpu, max: perf.cpuMax },
+    bodies: st.bodies, cap: tier.activeBodies, awake: st.awake, draws: renderer.info.render.calls, tris: renderer.info.render.triangles,
     live, last: perf.lastCollapse, phase: `${collapseT.toFixed(1)}s`, lag: lagging,
-    extra: `世界 地形块 ${world.terrain.chunkCount} · 实景楼 ${world.activation.all().length} 栋默认可拆 · 分辨率×${resScale.toFixed(2)}`,
+    extra: `世界 地形块 ${world.terrain.chunkCount} · 实景楼 休眠${modes.dormant}/激活${modes.active}/废墟${modes.ruin} · 分辨率×${resScale.toFixed(2)}`,
   });
+}
+
+function updateHud(): void {
+  // 电梯面板
+  ridingBuilding = null;
+  for (const b of world.activation.all()) if (b.isRiding) { ridingBuilding = b; break; }
+  if (ridingBuilding) { const e = ridingBuilding.elevator; ui.updateElevator({ floors: e.floors, car: e.car, current: e.displayFloor(), dir: e.dir, status: e.status, door: e.door }); }
+  else ui.updateElevator(null);
+  // 任务提示
+  const a = activeB();
+  let text: string;
+  if (a) text = !a.failed ? `任务：拆除「${a.lot.name}」 · 布雷/锤击 → 退到金线外 → 长按引爆` : (perf.collapseActive || a.isActive()) ? '坍塌中…' : '拆除完成：点交互键「完成任务」';
+  else { const o = world.activation.nearestOffer(player.x, player.z, 80); text = o ? `附近可拆：「${o.lot.name}」 · 走近后点交互键接任务` : '自由探索 · 地图可快速旅行 · 走近高亮的可拆建筑接任务'; }
+  ui.setObjective(text);
 }
 
 /* ───────────────────────── 启动 ───────────────────────── */
 async function boot(): Promise<void> {
   ui = new UI({
-    onTool: t => setTool(t),
-    onUseDown: () => useTool(),
-    onUseUp: () => { /* 按住状态由 ui.useHeld 读取 */ },
-    onXray: on => setXray(on),
-    onRestart: () => restart(),
-    onQuality: () => cycleQuality(),
-    onDelay: () => cycleDelay(),
-    onDetonate: () => detonate(),
-    onHoldProgress: p => vm?.setHold(p),
+    onTool: t => setTool(t), onUseDown: () => useTool(), onUseUp: () => {},
+    onXray: on => setXray(on), onRestart: () => resetNearest(), onQuality: () => cycleQuality(), onDelay: () => cycleDelay(),
+    onDetonate: () => detonate(), onHoldProgress: p => vm?.setHold(p),
     onStart: () => { started = true; ui.showStart(false); input.requestLock(); skipFrame = true; },
     onAction: () => doAction(), onMap: () => openMap(), onTravel: id => travel(id),
     onElevFloor: f => ridingBuilding?.elevator.pressCar(f),
@@ -357,8 +323,7 @@ async function boot(): Promise<void> {
       ui.showData(perf.report({
         '档位': `${tier.label}${tierAuto ? '(自动)' : ''}`, 'DPR上限': tier.dprMax, '分辨率缩放': resScale.toFixed(2), '实际DPR': dpr.toFixed(2),
         '活跃刚体上限': tier.activeBodies, '最大补步数': tier.maxSubSteps, '地形可见距离': tier.viewDist, 'IBL': tier.envMap ? 'on' : 'off',
-        '渲染器': ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'n/a',
-        '求解器 designSF': CONFIG.solver.designSF,
+        '渲染器': ext ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)) : 'n/a', '求解器 designSF': CONFIG.solver.designSF,
       }));
     },
   });
@@ -371,50 +336,46 @@ async function boot(): Promise<void> {
   ui.setLoading('初始化渲染…'); await nextTick();
   const canvas = $('gl') as HTMLCanvasElement;
   renderer = new THREE.WebGLRenderer({ canvas, antialias: tier.antialias, powerPreference: 'high-performance', alpha: false, stencil: false });
-  renderer.info.autoReset = false;
-  renderer.autoClear = false;
+  renderer.info.autoReset = false; renderer.autoClear = false;
   renderer.debug.checkShaderErrors = true;
-  renderer.debug.onShaderError = (gl, program) => {
+  renderer.debug.onShaderError = (gl, program) => {                       // 着色器补丁万一在某台设备上编译失败：记下来，下次加载自动关闭补丁
     try { localStorage.setItem('ruin.noPatch', '1'); } catch { /* ignore */ }
     ui.fatal(`着色器编译失败，已关闭材质补丁，请刷新重试。\n${String(gl.getProgramInfoLog(program)).slice(0, 600)}`);
   };
   canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); ui.fatal('图形上下文丢失（多半是内存不足）。请刷新页面；在手机上可先把画质降到「低」。'); });
 
-  const foot = buildLayout().footprint;
-  kit = createSceneKit(renderer, tier, foot);
-  try { kit.captureEnv(renderer); } catch (e) { console.warn('IBL 捕获失败，退回半球光', e); }   // 天空 IBL：玻璃/金属反射这片天（低档自动跳过）
-  mats = new MaterialKit(tier);
+  kit = createSceneKit(renderer, tier);
+  try { kit.captureEnv(renderer); } catch (e) { console.warn('IBL 捕获失败，退回半球光', e); }
+  mats = new MaterialKit(tier); mats.setIBL(tier.envMap && !!kit.scene.environment);
   vm = new ViewModel();
   const maxT = CONFIG.tiers.high;
   fx = { dust: new DustSystem(maxT.dust, tier.dust), bits: new Bits(maxT.bits, tier.bits), flash: new Flashes() };
   kit.scene.add(fx.dust.mesh, fx.bits.mesh, fx.flash.group);
+
   ui.setLoading('生成海岛与城市…'); await nextTick();
   physics = new PhysicsWorld();
-  world = new IslandWorld({ scene: kit.scene, fx, tier, hooks, physics, mats });   // 地形/海水/楼群/实景楼/扶梯连廊
+  world = new IslandWorld({ scene: kit.scene, fx, tier, hooks, physics, mats });
+  const sp = world.plan.spawn;
+  player.teleport(sp.x, Math.max(0, world.sampleHeight(sp.x, sp.z)), sp.z);
+
+  ui.setLoading('铺设地形…'); await nextTick();
+  world.prewarm(sp.x, sp.z);
 
   input = new Input(canvas, $('touch-layer'), { base: $('joy-base'), knob: $('joy-knob') }, {
-    onModeChange: m => ui.setMode(m),
-    onUse: () => useTool(),
-    onTool: i => setTool(i as ToolId),
-    onCycleTool: d => setTool(((tool + d + 2) % 2) as ToolId),
-    onXray: () => setXray(!xray),
-    onCycleDelay: () => cycleDelay(),
-    onDetonate: down => (down ? ui.startDetonateHold() : ui.stopDetonateHold()),
-    onToggleStats: () => ui.toggleStats(),
+    onModeChange: m => ui.setMode(m), onUse: () => useTool(), onTool: i => setTool(i as ToolId),
+    onCycleTool: d => setTool(((tool + d + 2) % 2) as ToolId), onXray: () => setXray(!xray), onCycleDelay: () => cycleDelay(),
+    onDetonate: down => (down ? ui.startDetonateHold() : ui.stopDetonateHold()), onToggleStats: () => ui.toggleStats(),
     onAction: () => doAction(), onMap: () => openMap(),
     onLockChange: locked => { ui.setLocked(locked); if (started && !locked && input.mode === 'desktop') ui.toast('点击画面重新锁定鼠标'); },
   });
   ui.setMode(input.mode);
-
-  newGame();
+  setTool(0); refreshChargeUi();
   applyTier(tierName);
   new ResizeObserver(() => resize()).observe(canvas);
   addEventListener('orientationchange', () => setTimeout(resize, 250));
   document.addEventListener('visibilitychange', () => { skipFrame = true; });
 
-  (window as unknown as { __ruin: unknown }).__ruin = { player, world: () => world, building: () => targetBuilding() };
-  ui.setLoading(null);
-  ui.showStart(true);
+  ui.setLoading(null); ui.showStart(true);
   requestAnimationFrame(frame);
 }
 

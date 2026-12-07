@@ -140,6 +140,7 @@ export class UI {
     if (label === null) { b.classList.add('hide'); return; }
     b.classList.remove('hide'); if (b.dataset.l !== label) { b.dataset.l = label; $('act-label').textContent = label; }
   }
+  setObjective(text: string): void { const o = $('objective'); if (o.textContent !== text) o.textContent = text; }
 
   /* ───────────── 电梯选层面板（玩家在轿厢里时显示） ───────────── */
   updateElevator(v: ElevView | null): void {
@@ -243,7 +244,7 @@ export class UI {
       const k = v.last;
       L.push(`■ 上次坍塌 ${k.seconds.toFixed(1)}s  间隔 avg ${f1(k.avg)}  P95 ${f1(k.p95)}  max ${f1(k.max)} ms`);
       L.push(`   物理步 P95 ${f1(k.physP95)}  max ${f1(k.physMax)} ms  峰值刚体 ${k.peakBodies}  档位 ${k.tier}${k.tierChanged ? ' ⚠期间换档' : ''}`);
-    } else if (!v.live) L.push('□ 还没有坍塌数据：布雷 → 长按引爆');
+    } else if (!v.live) L.push('□ 还没有坍塌数据：接任务 → 布雷 → 长按引爆');
     L.push(v.extra);
     this.statsText.textContent = L.join('\n');
   }
