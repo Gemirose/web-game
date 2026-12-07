@@ -14,7 +14,7 @@ import { createSceneKit, type SceneKit } from './scene.js';
 import { MaterialKit } from './materials.js';
 import { ViewModel } from './viewmodel.js';
 import { Bits, DustSystem, Flashes, type Fx } from './dust.js';
-import type { Building, BuildingHooks } from './building.js';
+import type { Building, BuildingHooks, Pick } from './building.js';
 import { PhysicsWorld } from './physics.js';
 import { IslandWorld } from './world/world.js';
 import { Player } from './player.js';
@@ -68,21 +68,56 @@ function aimRay(): void {
 }
 const activeB = (): Building | null => { let best: Building | null = null, bd = 1e9; for (const b of world.activation.all()) { if (b.mode !== 'active') continue; const d = Math.hypot(b.lot.x - player.x, b.lot.z - player.z); if (d < bd) { bd = d; best = b; } } return best; };
 
+/** 瞄准命中：在所有已激活的楼里取最近的命中（不再只认"离玩家最近"的那栋，避免对着 A 楼布雷却打到 B 楼的判定上） */
+function pickTarget(): { b: Building; p: Pick } | null {
+  aimRay();
+  let best: { b: Building; p: Pick } | null = null;
+  for (const b of world.activation.all()) {
+    if (b.mode !== 'active') continue;
+    const p = b.pick(aimO, aimD, CONFIG.tools.reach);
+    if (p && (!best || p.dist < best.p.dist)) best = { b, p };
+  }
+  return best;
+}
+
+/** 有未爆装药的楼（引爆/计数显示以它为准，避免雷布在 A 楼、引爆却作用到 B 楼） */
+function chargeB(): Building | null {
+  let best: Building | null = null, bd = 1e9;
+  for (const b of world.activation.all()) { if (b.chargeCount === 0) continue; const d = Math.hypot(b.lot.x - player.x, b.lot.z - player.z); if (d < bd) { bd = d; best = b; } }
+  return best;
+}
+
+/** 瞄准方向上有没有远景楼（archetype 为空、没有实体的楼）：有则返回楼名，用于明确提示"拆不了" */
+function sceneryAimName(): string | null {
+  let bd = 15, name: string | null = null;
+  const o = [aimO.x, aimO.y, aimO.z], d = [aimD.x, aimD.y, aimD.z];
+  for (const l of world.plan.lots) {
+    if (l.archetype) continue;
+    const mins = [l.x - l.w / 2, -2, l.z - l.d / 2], maxs = [l.x + l.w / 2, l.floors * l.storyH + 1, l.z + l.d / 2];
+    let tmin = 0, tmax = bd, hit = true;
+    for (let i = 0; i < 3 && hit; i++) {
+      if (Math.abs(d[i]) < 1e-8) { if (o[i] < mins[i] || o[i] > maxs[i]) hit = false; }
+      else { let t1 = (mins[i] - o[i]) / d[i], t2 = (maxs[i] - o[i]) / d[i]; if (t1 > t2) { const tt = t1; t1 = t2; t2 = tt; } tmin = Math.max(tmin, t1); tmax = Math.min(tmax, t2); if (tmin > tmax) hit = false; }
+    }
+    if (hit && tmin < bd) { bd = tmin; name = l.name; }
+  }
+  return name;
+}
+const sceneryToast = (name: string): string => `「${name}」是远景楼，拆不了；能拆的楼有金色安全线`;
+
 /* ───────────────────────── 工具 ───────────────────────── */
 function useTool(): void {
   if (!started) return;
-  const b = activeB(), T = CONFIG.tools;
-  if (!b) { ui.toast('附近没有可拆的楼'); return; }
+  const T = CONFIG.tools;
   if (tool === 0) {
     const t = performance.now() / 1000;
     if (t < nextHammer) return;
     nextHammer = t + T.hammerCooldown;
-    vm.swing(() => { aimRay(); const p = b.pick(aimO, aimD, T.reach); if (p) b.hammer(p); });
+    vm.swing(() => { const hit = pickTarget(); if (hit) hit.b.hammer(hit.p); else { const sn = sceneryAimName(); if (sn) ui.toast(sceneryToast(sn)); } });
   } else {
-    aimRay();
-    const p = b.pick(aimO, aimD, T.reach);
-    if (!p) { ui.toast('靠近一点，对准柱子、井壁、楼板或墙'); return; }
-    const r = b.placeCharge(p, T.delays[delayIdx]);
+    const hit = pickTarget();
+    if (!hit) { const sn = sceneryAimName(); ui.toast(sn ? sceneryToast(sn) : '靠近一点，对准柱子、井壁、楼板或墙'); return; }
+    const r = hit.b.placeCharge(hit.p, T.delays[delayIdx]);
     if (r === 'full') ui.toast('装药已满'); else if (r === 'armed') ui.toast('引爆序列进行中，不能再布雷');
     else { vm.punch(); refreshChargeUi(); }
   }
@@ -90,11 +125,11 @@ function useTool(): void {
 function setTool(t: ToolId): void { tool = t; ui.setTool(t); vm.setTool(t); }
 function setXray(on: boolean): void { xray = on; for (const b of world.activation.all()) b.setXray(on && b.mode === 'active'); ui.setXray(on); }
 function cycleDelay(): void { delayIdx = (delayIdx + 1) % CONFIG.tools.delays.length; refreshChargeUi(); ui.toast(`新装药延时 ${CONFIG.tools.delays[delayIdx].toFixed(1)} 秒`); }
-function refreshChargeUi(): void { const b = activeB(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
+function refreshChargeUi(): void { const b = chargeB() ?? activeB(); ui.setCharges(b?.chargeCount ?? 0, CONFIG.tools.maxCharges, CONFIG.tools.delays[delayIdx], b?.armed ?? false); }
 
 function detonate(): void {
   if (!started) return;
-  const b = activeB();
+  const b = chargeB() ?? activeB();
   if (!b) { ui.toast('附近没有可拆的楼'); return; }
   if (CONFIG.tools.requireSafeDistance && !b.isSafe(player.x, player.z)) { ui.toast('先退到金色安全线外再引爆'); return; }
   const n = b.detonate();
@@ -252,9 +287,8 @@ function frame(tNow: number): void {
   const s0 = performance.now();
   world.syncVisuals(dt);
   world.update(player.x, player.z, cam.position.x, cam.position.z, moodShown);
-  const a = activeB();
-  if (started && a && !xray && (++hoverTick & 1) === 0) { aimRay(); const p = a.pick(aimO, aimD, CONFIG.tools.reach); a.setHover(p ? p.node : -1); ui.setCrosshair(!!p); }
-  else if (!a && (++hoverTick & 7) === 0) ui.setCrosshair(false);
+  if (started && !xray && (++hoverTick & 1) === 0) { const hit = pickTarget(); for (const b of world.activation.all()) b.setHover(hit && hit.b === b ? hit.p.node : -1); ui.setCrosshair(!!hit); }
+  else if ((++hoverTick & 7) === 0) ui.setCrosshair(false);
   fx.dust.update(); fx.bits.update(dt); fx.flash.update(dt);
   perf.setStage('sync', performance.now() - s0);
 
@@ -281,7 +315,7 @@ function frame(tNow: number): void {
   chargeUiT -= dt;
   if (chargeUiT <= 0) { refreshChargeUi(); chargeUiT = 0.25; }
   autoQuality(tNow, raw);
-  const st = a?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
+  const st = activeB()?.stats() ?? { bodies: 0, awake: 0, charges: 0 }, live = perf.collapseLive();
   const modes = { dormant: 0, active: 0, ruin: 0 }; for (const b of world.activation.all()) modes[b.mode]++;
   ui.updateStats({
     tierLabel: tier.label, auto: tierAuto, dpr, res: `${Math.round(renderer.domElement.clientWidth * dpr)}×${Math.round(renderer.domElement.clientHeight * dpr)}`,
@@ -301,7 +335,7 @@ function updateHud(): void {
   // 任务提示
   const a = activeB();
   let text: string;
-  if (a) text = !a.failed ? `任务：拆除「${a.lot.name}」 · 布雷/锤击 → 退到金线外 → 长按引爆` : (perf.collapseActive || a.isActive()) ? '坍塌中…' : '拆除完成：点交互键「完成任务」';
+  if (a) text = !a.failed ? `拆除「${a.lot.name}」 · 布雷/锤击 → 长按引爆` : (perf.collapseActive || a.isActive()) ? '坍塌中…' : '拆除完成';
   else { const o = world.activation.nearestOffer(player.x, player.z, 80); text = o ? `附近可拆：「${o.lot.name}」 · 走近就能拆` : '自由探索 · 地图可快速旅行 · 走近可拆建筑直接拆'; }
   ui.setObjective(text);
 }
