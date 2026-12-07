@@ -1,0 +1,23 @@
+{
+  "name": "ruin-proto",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "RUIN 清零之城 · 海岛原型（开放世界 + 激活制拆除 + 真实逻辑电梯/扶梯）",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node build.mjs",
+    "watch": "tsc -p tsconfig.json --watch",
+    "serve": "npx --yes http-server dist -a 0.0.0.0 -p 8080 -c-1",
+    "dev": "npm run build && npm run serve",
+    "test:balance": "tsc -p tsconfig.test.json && node .test-out/tools/balance-test.js",
+    "test:mech": "tsc -p tsconfig.test.json && node .test-out/tools/mech-test.js",
+    "test:world": "node tools/make-mocks.mjs && tsc -p tsconfig.mock.json && node .mock/smoke.mjs",
+    "test": "npm run test:balance && npm run test:mech && npm run test:world"
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.12.0",
+    "@types/three": "0.160.0",
+    "three": "0.160.0",
+    "typescript": "^5.4.0"
+  }
+}
