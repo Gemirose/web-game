@@ -150,6 +150,16 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
 .compact .sheet{padding:13px 17px}.compact header h2{font-size:18px}.compact .sheet header{padding-bottom:9px;margin-bottom:9px}.compact .sheet header small{display:none}.compact #map-canvas{width:44%}.compact #map-list{gap:5px}.compact #map-list button{font-size:12px}.compact #elev-panel{width:190px;right:calc(var(--b) + 6px);max-height:62%;top:45%}.compact #elev-grid{grid-template-columns:repeat(4,1fr)}
 .compact #cam-tips{display:none}.compact #camera-ui button{font-size:12px;padding:0 9px}.compact #cam-scrub{width:95px}.compact #report-link strong{font-size:13px}.compact #report-link span{font-size:11px}
 .tiny #inset canvas{display:none}.tiny #inset>span{min-height:36px}.tiny #inset{min-height:38px}.tiny #compass{display:none}.tiny #joy-ghost{left:calc(var(--d) + 10px);width:75px;height:75px}.tiny #btn-use{width:65px;height:65px;right:calc(var(--b) + 11px)}.tiny .tool{width:clamp(42px,calc(var(--w)*.079),52px);font-size:10px}.tiny #dock{bottom:calc(var(--c) + 8px)}.tiny #toolbar{gap:2px}.tiny #btn-use svg{width:23px;height:23px}.tiny #map-main{gap:8px}
+#map-main{--side:min(408px,calc(var(--h) - var(--a) - var(--c) - 176px));align-items:stretch}
+#map-main #map-canvas{width:min(52%,max(174px,var(--side)));height:auto;aspect-ratio:1;align-self:center;cursor:crosshair}
+#map-side{display:flex;flex-direction:column;gap:8px;height:max(210px,var(--side))}
+#map-zoom{display:flex;gap:6px}#map-zoom button{flex:1;min-height:37px;padding:0 5px}
+#map-note{margin:0;color:var(--ice);line-height:1.3}
+#map-search{font-size:16px;line-height:1.2;min-height:36px;padding:7px 10px}
+#map-list{overflow-y:auto;overscroll-behavior:contain;min-height:0;scrollbar-color:#537382 #0b1c26;align-content:start;grid-template-columns:repeat(2,minmax(0,1fr))}
+#map-list button{min-height:42px;overflow-wrap:anywhere}
+.compact #map-main{--side:min(334px,calc(var(--h) - var(--a) - var(--c) - 126px))}
+.compact #map-side{gap:5px}.compact #map-list button{min-height:39px}
 </style>
 </head>
 <body data-input="desktop">
@@ -201,12 +211,16 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
 <div id="toast" role="status"></div>
 <div id="overlay-settings" class="overlay"><section class="sheet scroll-ok">
   <header><div><small>RUIN / SYSTEM</small><h2>设置与操作</h2></div><button data-close aria-label="关闭" data-icon="close"></button></header>
-  <div id="settings-list"><button id="btn-quality">画质</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">回到起爆前</button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button></div>
+  <div id="settings-list"><button id="btn-quality">画质</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">回到起爆前</button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
   <p id="control-guide"></p><small id="engine-tag" style="color:var(--dim)"></small>
 </section></div>
 <div id="overlay-map" class="overlay"><section class="sheet wider scroll-ok">
   <header><div><small>RUIN / ISLAND</small><h2>海岛地图</h2></div><button id="btn-map-close" data-close data-icon="close" aria-label="关闭"></button></header>
-  <div id="map-main"><canvas id="map-canvas" width="504" height="432"></canvas><div id="map-side"><div id="map-list"></div><p>点选地点快速旅行。金色建筑可直接拆除。</p></div></div>
+  <div id="map-main"><canvas id="map-canvas" width="768" height="768" aria-label="海岛地图，先放大街区，再点选建筑"></canvas>
+    <div id="map-side"><div id="map-zoom"><button id="map-island">全岛</button><button id="map-city">全城</button><button id="map-street">我附近</button></div>
+      <input type="search" id="map-search" autocomplete="off" placeholder="搜楼名、街区、楼号或层数" aria-label="搜索全城建筑">
+      <p id="map-note"></p><div id="map-list" class="scroll-ok"></div>
+    </div></div>
 </section></div>
 <div id="overlay-plan" class="overlay"><section class="sheet scroll-ok">
   <header><div><small>RUIN / SEQUENCE</small><h2>起爆时序</h2></div><button data-close data-icon="close" aria-label="关闭"></button></header>
@@ -220,9 +234,13 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
   <div id="score-items"></div><p id="score-detail"></p>
   <footer><button id="report-reset">复原</button><button id="report-replay">回放</button><button data-close class="primary">继续探索</button></footer>
 </section></div>
+<div id="overlay-coop" class="overlay"><section class="sheet wider scroll-ok">
+  <header><div><small>RUIN / CO-OP</small><h2>双人协作</h2></div><button data-close data-icon="close" aria-label="关闭"></button></header>
+  <div id="coop-root"></div>
+</section></div>
 <div id="overlay-data" class="overlay"><section class="sheet scroll-ok"><header><h2>性能报告</h2><button id="btn-data-close" data-close data-icon="close" aria-label="关闭"></button></header><textarea id="data-text" readonly></textarea><footer><button id="btn-copy" class="primary">复制报告</button></footer></section></div>
 <div id="loading" class="overlay"><svg class="logo"><use href="#ruin"/></svg><span id="loading-text">加载海岛…</span></div>
 <div id="fatal" class="overlay"><h2>游戏未能运行</h2><pre id="fatal-text"></pre><button class="primary" onclick="location.reload()">重新加载</button></div>
 </div>
-<script src="./game.js?v=gpt-20261221-1825" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js?v=gpt-20261221-2325" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
