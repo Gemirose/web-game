@@ -160,6 +160,31 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
 #map-list button{min-height:42px;overflow-wrap:anywhere}
 .compact #map-main{--side:min(334px,calc(var(--h) - var(--a) - var(--c) - 126px))}
 .compact #map-side{gap:5px}.compact #map-list button{min-height:39px}
+/* 取景框和信息条独立于出片画布。 */
+#camera-ui{--marginX:max(2.4%,var(--d),var(--b));--marginY:max(3.8%,var(--a),var(--c));--arm:clamp(24px,calc(var(--h)*.063),60px);--film:rgba(8,10,12,.66)}
+#frame-guide{inset:var(--marginY) var(--marginX);opacity:.9;filter:drop-shadow(0 1px 2px #060a0c88);background-size:var(--arm) 1.5px,var(--arm) 1.5px,var(--arm) 1.5px,var(--arm) 1.5px,1.5px var(--arm),1.5px var(--arm),1.5px var(--arm),1.5px var(--arm)}
+#cam-reticle{position:absolute;left:50%;top:50%;width:clamp(22px,calc(var(--h)*.047),44px);aspect-ratio:1;transform:translate(-50%,-50%);background:linear-gradient(#fffe,#fffe) center/1px 100% no-repeat,linear-gradient(#fffe,#fffe) center/100% 1px no-repeat;filter:drop-shadow(0 1px 2px #000b)}
+#camera-ui button,#cam-clock{background:var(--film);border:0;color:#fff;font-weight:450;letter-spacing:.03em;border-radius:2px;font-variant-numeric:tabular-nums}
+#camera-ui button:hover,#camera-ui button:focus-visible,#camera-ui button.active{background:#e6edefdf;color:#151a20}
+#camera-ui #cam-controls,#camera-ui #cam-readout,#cam-clock{position:absolute;min-height:31px;font-size:clamp(11px,calc(var(--h)*.0175),17px);padding:4px 10px}
+#cam-controls{left:50%;transform:translateX(-50%);top:calc(1.6% + var(--a))}
+#cam-clock,#cam-readout{bottom:calc(var(--marginY) + 8px)}
+#cam-readout{right:calc(var(--marginX) + 13px)}
+#cam-clock{display:flex;align-items:center;gap:9px;left:calc(var(--marginX) + 13px);width:clamp(210px,28%,435px);font-family:var(--mono)}
+#cam-clock #cam-speed{min-height:23px;padding:0 4px;background:transparent;color:white}
+#cam-scrub{min-width:40px;width:100%;flex:1;margin:0;appearance:none;accent-color:white;height:20px;background:linear-gradient(#ffffff96,#ffffff96) center/100% 1px no-repeat,repeating-linear-gradient(90deg,#ffffff96 0 1px,transparent 1px 11.11%) center/100% 5px no-repeat}
+#cam-scrub::-webkit-slider-thumb{appearance:none;width:3px;height:20px;background:white;box-shadow:0 1px 3px #0009}
+#cam-scrub::-moz-range-thumb{width:3px;height:20px;border:0;background:white}
+#camera-ui:not(.expanded) :is(#cam-top,#cam-bottom,#cam-tips,#cam-follow,#cam-8k,#fly-btns){display:none}
+#cam-top,#cam-bottom{background:#0c151bd9;border:none;gap:3px;flex-wrap:wrap;justify-content:center;pointer-events:auto}
+#cam-top{top:calc(var(--a) + 51px)}#cam-bottom{top:calc(var(--a) + 105px);bottom:auto}
+#cam-tips{top:calc(var(--a) + 165px)}#camera-ui #cam-save{color:#121a1d;background:#f5f3ec}
+#camera-ui #cam-follow,#camera-ui #cam-8k{top:calc(var(--a) + 109px)!important}
+.compact #camera-ui #cam-top,.compact #camera-ui #cam-bottom{padding:3px;gap:2px}
+.compact #camera-ui #cam-bottom{top:calc(var(--a) + 99px)}
+.compact #camera-ui button{padding:0 7px}
+.tiny #cam-clock{width:38%;gap:3px}.tiny #cam-time{display:none}.tiny #camera-ui #cam-readout{max-width:47%;white-space:normal}
+body.photo #joy-ghost{display:none}
 </style>
 </head>
 <body data-input="desktop">
@@ -202,10 +227,13 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
   <div class="interactive scroll-ok" id="elev-panel"><div id="elev-disp"></div><div id="elev-grid"></div><div class="erow"><button id="elev-open">开门</button><button id="elev-close">关门</button></div></div>
 </div>
 <div id="camera-ui">
-  <div id="frame-guide"></div>
+  <div id="frame-guide"></div><div id="cam-reticle"></div>
+  <button id="cam-controls" aria-label="展开或收起摄影控制"><span id="cam-frame"></span> <span id="cam-chevron">⌄</span></button>
+  <div id="cam-clock"><button id="cam-speed">1×</button><input id="cam-scrub" type="range" min="0" max="1" value="0" step="1" aria-label="回放位置"><output id="cam-time"></output></div>
+  <button id="cam-readout" aria-label="展开摄影控制和出片选项"></button>
   <div id="cam-top"><button id="cam-exit">退出摄影</button><button id="cam-view">环绕</button><button id="cam-lens">24 mm</button><button id="cam-filter">纪实</button><button id="cam-format">横幅</button><button id="cam-save" class="primary" data-icon="camera">出片</button></div>
   <span id="cam-tips">拖动画面转向　WASD 移动　Q / E 升降　空格 暂停</span>
-  <div id="cam-bottom"><button id="cam-replay">回放</button><button id="cam-play">暂停</button><button id="cam-speed">1×</button><button id="cam-step">逐帧</button><input id="cam-scrub" type="range" min="0" max="1" value="0" step="1" aria-label="回放位置"><button id="cam-video">录像</button></div>
+  <div id="cam-bottom"><button id="cam-replay">回放</button><button id="cam-play">暂停</button><button id="cam-step">逐帧</button><button id="cam-video">录像</button></div>
   <div id="fly-btns" class="touch-only"><button id="cam-up" aria-label="上升">▲</button><button id="cam-down" aria-label="下降">▼</button></div>
 </div>
 <div id="toast" role="status"></div>
@@ -242,5 +270,5 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
 <div id="loading" class="overlay"><svg class="logo"><use href="#ruin"/></svg><span id="loading-text">加载海岛…</span></div>
 <div id="fatal" class="overlay"><h2>游戏未能运行</h2><pre id="fatal-text"></pre><button class="primary" onclick="location.reload()">重新加载</button></div>
 </div>
-<script src="./game.js?v=gpt-20261221-2325" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js?v=202612220553" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
