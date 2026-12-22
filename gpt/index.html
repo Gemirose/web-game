@@ -92,8 +92,46 @@ kbd{font:600 12px/1.45 var(--mono);min-width:20px;padding:1px 4px;text-align:cen
 #btn-use svg{width:33px;height:33px}
 body[data-input=touch] #inset{left:calc(var(--d) + var(--gap));bottom:auto;top:calc(var(--a) + var(--gap) + 55px);width:116px}
 body[data-input=touch] #report-link{top:calc(var(--a) + var(--gap) + 55px);bottom:auto;padding:7px 11px}
-#elev-panel{position:absolute;top:50%;transform:translateY(-50%);right:calc(var(--b) + var(--gap));width:190px;display:none;padding:10px;background:var(--black);border:1px solid var(--line);border-radius:6px;max-height:73%;overflow:auto;touch-action:pan-y}
-#elev-panel.show{display:block}#elev-disp{font:700 22px var(--mono);text-align:center;color:var(--gold);padding:6px;background:#030c12;margin-bottom:8px}#elev-disp.bad{color:#ff8858}
+#lift-shade{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,#0e14160a 0%,#31170580 69%,#0f0703e0 100%);opacity:0;transition:opacity .45s}
+#lift-shade.outage{opacity:1}#lift-shade.blink{animation:cabin-flicker 1.75s infinite}
+@keyframes cabin-flicker{0%,17%,35%,100%{opacity:.05}12%,32%{opacity:.7}}
+@media(prefers-reduced-motion:reduce){#lift-shade.blink{animation:none;opacity:.3}}
+#lift-console{position:absolute;top:calc(var(--a) + var(--gap) + 61px);right:calc(var(--b) + var(--gap));width:min(234px,33%);max-height:calc(100% - var(--a) - var(--c) - 2 * var(--gap) - 175px);display:none;flex-direction:column;background:linear-gradient(140deg,#203642f5,#08131bf7);border:1px solid #b3d9dc60;border-radius:7px;box-shadow:0 8px 25px #02101a61;overflow:hidden}
+#lift-console.show{display:flex}#lift-console button{font-size:13px;padding:0 5px;gap:5px}
+#lift-toggle{width:100%;justify-content:space-between;padding:0 12px!important;background:#132631;border:none;border-radius:0;color:var(--ice);min-height:43px}
+#lift-toggle:before{content:"";display:block;width:6px;height:6px;border-radius:100%;background:currentColor;box-shadow:0 0 6px currentColor}
+#lift-toggle:after{content:"＋";font-size:16px}#lift-console.expanded #lift-toggle:after{content:"−"}
+#lift-console.fault #lift-toggle{background:#3a231d;color:#ffb885}
+#lift-message{padding:7px 10px;font-size:13px;line-height:1.4;color:#ffdbad;background:#101d23;overflow-wrap:anywhere}
+#lift-message:empty{display:none}#lift-console :is(#elev-panel,#lift-actions){display:none;padding:9px;overflow-y:auto;min-height:0;touch-action:pan-y;overscroll-behavior:contain;scrollbar-color:#67828a #14202b}
+#lift-console:not(.expanded) #elev-panel.show{display:block}
+#lift-console.expanded #lift-actions{display:block}
+#lift-actions h4{font-size:11px;letter-spacing:.18em;margin:11px 0 5px;color:#a7bfc8;font-weight:600}
+#lift-actions .service-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#lift-actions button{white-space:normal;line-height:1.2;min-height:42px}
+#lift-actions button.urgent{background:#804126;color:#fff6d6;border-color:#df9760}
+#lift-actions button[aria-pressed=true]{color:#ffc875;background:#4c3224;border-color:#e2a755}
+#lift-call{grid-column:1/-1}#lift-service-note{font-size:11px;margin:8px 0 0;color:var(--dim)}
+#elev-disp{font:700 22px var(--mono);text-align:center;color:var(--gold);padding:6px;background:#030c12;margin-bottom:8px}#elev-disp.bad{color:#ff8858}
+body.lift-near #report-link{display:none}
+body.lift-near #toast{max-width:40%;left:45%;font-size:12px}
+#lift-console #elev-panel .erow{position:sticky;bottom:-9px;background:#0d202c;padding:5px 0 7px;margin-top:4px;box-shadow:0 -5px 8px #0d202c77}
+#lift-console #elev-panel .erow button{min-width:0}
+#lift-console #elev-panel .ebtn.here{box-shadow:inset 0 0 0 1px #86dad1}
+#lift-console #lift-toggle{flex-shrink:0}
+#lift-console :is(#lift-actions,#elev-panel){scroll-padding-bottom:56px}
+#lift-console #lift-exit{grid-column:1/-1;color:var(--ink);background:var(--ice)}
+.compact #lift-console #elev-panel .erow{bottom:-6px}
+.compact body.lift-near #toast{left:43%;padding:6px 9px}
+.tiny #lift-console #elev-panel .erow{position:static;padding:0;margin-top:5px;box-shadow:none}
+.tiny #lift-console #lift-message{max-height:40px;overflow:hidden}
+
+.compact #lift-console{top:calc(var(--a) + 57px);right:calc(var(--b) + 8px);max-height:calc(100% - var(--a) - var(--c) - 164px);width:min(202px,34%)}
+.compact #lift-console button{min-height:39px;font-size:12px;padding:0 2px}
+.compact #lift-message{font-size:11px;padding:4px 8px}.compact #lift-console :is(#elev-panel,#lift-actions){padding:6px}
+.compact #elev-disp{font-size:18px;padding:2px;margin-bottom:4px}
+.compact #lift-console .erow{margin-top:5px;gap:5px}
+.tiny #lift-console{max-height:calc(100% - var(--a) - var(--c) - 145px)}
 #elev-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:5px}
 .ebtn{min-height:42px;padding:0}.ebtn.here{background:#27505a}.ebtn.lit{color:var(--gold);border-color:var(--gold)}
 .erow,.row{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:14px}.erow button{flex:1;padding:0 8px}
@@ -147,7 +185,7 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
 .compact #intel{left:50%;transform:translateX(-50%);top:calc(var(--a) + 60px);font-size:11px;padding:5px 10px}
 .compact #toast{top:23%;font-size:12px}
 .compact #objective{font-size:11px;padding:5px 10px}.compact #chips,.compact #chips button{font-size:11px}.compact #chips button{min-height:38px}
-.compact .sheet{padding:13px 17px}.compact header h2{font-size:18px}.compact .sheet header{padding-bottom:9px;margin-bottom:9px}.compact .sheet header small{display:none}.compact #map-canvas{width:44%}.compact #map-list{gap:5px}.compact #map-list button{font-size:12px}.compact #elev-panel{width:190px;right:calc(var(--b) + 6px);max-height:62%;top:45%}.compact #elev-grid{grid-template-columns:repeat(4,1fr)}
+.compact .sheet{padding:13px 17px}.compact header h2{font-size:18px}.compact .sheet header{padding-bottom:9px;margin-bottom:9px}.compact .sheet header small{display:none}.compact #map-canvas{width:44%}.compact #map-list{gap:5px}.compact #map-list button{font-size:12px}.compact #elev-grid{grid-template-columns:repeat(4,1fr)}
 .compact #cam-tips{display:none}.compact #camera-ui button{font-size:12px;padding:0 9px}.compact #cam-scrub{width:95px}.compact #report-link strong{font-size:13px}.compact #report-link span{font-size:11px}
 .tiny #inset canvas{display:none}.tiny #inset>span{min-height:36px}.tiny #inset{min-height:38px}.tiny #compass{display:none}.tiny #joy-ghost{left:calc(var(--d) + 10px);width:75px;height:75px}.tiny #btn-use{width:65px;height:65px;right:calc(var(--b) + 11px)}.tiny .tool{width:clamp(42px,calc(var(--w)*.079),52px);font-size:10px}.tiny #dock{bottom:calc(var(--c) + 8px)}.tiny #toolbar{gap:2px}.tiny #btn-use svg{width:23px;height:23px}.tiny #map-main{gap:8px}
 #map-main{--side:min(408px,calc(var(--h) - var(--a) - var(--c) - 176px));align-items:stretch}
@@ -194,6 +232,7 @@ body.photo #joy-ghost{display:none}
 </defs></svg>
 <canvas id="gl" aria-label="海岛拆除沙盒"></canvas><div id="shade"></div><div id="touch-layer"></div>
 <div id="hud">
+  <div id="lift-shade"></div>
   <div class="brand"><svg class="logo"><use href="#ruin"/></svg><div>清零之城<small>DEMOLITION SANDBOX</small></div></div>
   <canvas id="compass" width="840" height="110"></canvas>
   <div id="topbar">
@@ -224,7 +263,35 @@ body.photo #joy-ghost{display:none}
   <button id="btn-act" class="hide"><kbd>E</kbd><span id="act-label"></span></button>
   <button id="report-link" class="hide"><strong id="complete"></strong><span>查看清零报告　↗</span></button>
   <div id="stats" class="collapsed"><pre id="stats-text"></pre></div>
-  <div class="interactive scroll-ok" id="elev-panel"><div id="elev-disp"></div><div id="elev-grid"></div><div class="erow"><button id="elev-open">开门</button><button id="elev-close">关门</button></div></div>
+  <section id="lift-console" class="interactive" aria-label="电梯控制">
+    <button id="lift-toggle" aria-expanded="false" aria-controls="lift-actions">检修与救援</button>
+    <div id="lift-message" role="status" aria-live="polite"></div>
+      <div class="interactive scroll-ok" id="elev-panel"><div id="elev-disp"></div><div id="elev-grid"></div><div class="erow"><button id="elev-open">开门</button><button id="elev-close">关门</button></div></div>
+    <div id="lift-actions" class="scroll-ok">
+      <div class="service-grid">
+        <button id="lift-call" class="urgent">五方通话 · 呼救</button>
+        <button id="lift-crank">盘车平层</button><button id="lift-manual">手动开门</button>
+        <button id="lift-climb">爬入井道</button><button id="lift-exit">从层站离开</button>
+        <button id="lift-power">断电</button>
+      </div>
+      <div id="lift-sim">
+        <h4>设备操作</h4>
+        <div class="service-grid">
+          <button id="lift-hammerRope">锤击钢缆</button><button id="lift-blastWeight">对重布雷</button>
+          <button id="lift-removeGear">拆安全钳</button><button id="lift-brake">松开抱闸</button>
+          <button id="lift-wedge">卡住门扇</button><button id="lift-lock">破坏门锁</button>
+          <button id="lift-load">装载货物</button>
+        </div>
+        <h4>故障模拟</h4>
+        <div class="service-grid">
+          <button id="lift-upFault">上行失控</button><button id="lift-downFault">下行失控</button>
+          <button id="lift-fire">火警信号</button><button id="lift-quake">地震信号</button>
+          <button id="lift-water">井道进水</button>
+        </div>
+        <p id="lift-service-note">仅为游戏模拟。现实困梯请呼救并等待专业救援。</p>
+      </div>
+    </div>
+  </section>
 </div>
 <div id="camera-ui">
   <div id="frame-guide"></div><div id="cam-reticle"></div>
@@ -270,5 +337,5 @@ body.photo #joy-ghost{display:none}
 <div id="loading" class="overlay"><svg class="logo"><use href="#ruin"/></svg><span id="loading-text">加载海岛…</span></div>
 <div id="fatal" class="overlay"><h2>游戏未能运行</h2><pre id="fatal-text"></pre><button class="primary" onclick="location.reload()">重新加载</button></div>
 </div>
-<script src="./game.js?v=202612220553" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js?v=gpt-20261222-0929" onerror="failRUIN('未能读取 game.js?v=gpt-20261222-0929，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
