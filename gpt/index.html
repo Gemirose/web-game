@@ -223,6 +223,18 @@ body.photo #camera-ui{display:block}body.photo #hud>:not(#joy-base):not(#joy-gho
 .compact #camera-ui button{padding:0 7px}
 .tiny #cam-clock{width:38%;gap:3px}.tiny #cam-time{display:none}.tiny #camera-ui #cam-readout{max-width:47%;white-space:normal}
 body.photo #joy-ghost{display:none}
+#btn-jump{position:absolute;right:calc(var(--b) + 28px);bottom:calc(var(--c) + 144px);width:52px;height:52px;border-radius:50%;background:linear-gradient(140deg,#314957dd,#0a1923cc);border:1px solid #e0f6ff8a;box-shadow:0 2px 9px #03141f50}
+#btn-jump svg{width:24px;height:24px}.compact #btn-jump{width:46px;height:46px;right:calc(var(--b) + 24px);bottom:calc(var(--c) + 111px)}.tiny #btn-jump{right:calc(var(--b) + 17px);bottom:calc(var(--c) + 95px)}
+body.lift-near #btn-jump{display:none}
+@keyframes toolSnap{from{transform:translateY(3px) rotate(-8deg)}65%{transform:translateY(-2px)}to{transform:none}}
+@keyframes boardEnter{from{opacity:.2;transform:translateY(7px) scale(.985)}to{opacity:1;transform:none}}
+@keyframes arming{from{box-shadow:0 0 0 1px #ffb86045}to{box-shadow:0 0 16px 3px #ff772485}}
+body:not(.reduce-motion) .overlay.show .sheet{animation:boardEnter .17s ease-out}
+body:not(.reduce-motion) .tool.active svg{animation:toolSnap .21s ease-out}
+body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out infinite alternate}
+#btn-jump:active{background:#c59542;color:#121e25;transform:scale(.93)}
+#cam-moment.active{color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
+#crosshair{transition:color 90ms,transform 80ms}.reduce-motion #crosshair{transition:none}
 </style>
 </head>
 <body data-input="desktop">
@@ -259,6 +271,7 @@ body.photo #joy-ghost{display:none}
       <button id="tool-boom" class="tool" data-icon="blast" title="长按 F 引爆"><kbd>F</kbd>长按引爆</button>
     </div>
   </div>
+  <button id="btn-jump" class="touch-only" aria-label="跳跃或翻越" title="跳跃或翻越"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h16M12 15V4M5 11l7-7 7 7"/></svg></button>
   <button id="btn-use" class="touch-only"></button>
   <button id="btn-act" class="hide"><kbd>E</kbd><span id="act-label"></span></button>
   <button id="report-link" class="hide"><strong id="complete"></strong><span>查看清零报告　↗</span></button>
@@ -300,13 +313,13 @@ body.photo #joy-ghost{display:none}
   <button id="cam-readout" aria-label="展开摄影控制和出片选项"></button>
   <div id="cam-top"><button id="cam-exit">退出摄影</button><button id="cam-view">环绕</button><button id="cam-lens">24 mm</button><button id="cam-filter">纪实</button><button id="cam-format">横幅</button><button id="cam-save" class="primary" data-icon="camera">出片</button></div>
   <span id="cam-tips">拖动画面转向　WASD 移动　Q / E 升降　空格 暂停</span>
-  <div id="cam-bottom"><button id="cam-replay">回放</button><button id="cam-play">暂停</button><button id="cam-step">逐帧</button><button id="cam-video">录像</button></div>
+  <div id="cam-bottom"><button id="cam-replay">回放</button><button id="cam-moment" title="跳到下一次冲击，慢放关键瞬间">瞬间</button><button id="cam-play">暂停</button><button id="cam-step">逐帧</button><button id="cam-video">录像</button></div>
   <div id="fly-btns" class="touch-only"><button id="cam-up" aria-label="上升">▲</button><button id="cam-down" aria-label="下降">▼</button></div>
 </div>
 <div id="toast" role="status"></div>
 <div id="overlay-settings" class="overlay"><section class="sheet scroll-ok">
   <header><div><small>RUIN / SYSTEM</small><h2>设置与操作</h2></div><button data-close aria-label="关闭" data-icon="close"></button></header>
-  <div id="settings-list"><button id="btn-quality">画质</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">回到起爆前</button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
+  <div id="settings-list"><button id="btn-quality">画质</button><button id="btn-motion">镜头震动 · 标准</button><button id="btn-time">光线 · 自然流转</button><button id="btn-weather">天气 · 海岸天气</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">回到起爆前</button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
   <p id="control-guide"></p><small id="engine-tag" style="color:var(--dim)"></small>
 </section></div>
 <div id="overlay-map" class="overlay"><section class="sheet wider scroll-ok">
@@ -337,5 +350,5 @@ body.photo #joy-ghost{display:none}
 <div id="loading" class="overlay"><svg class="logo"><use href="#ruin"/></svg><span id="loading-text">加载海岛…</span></div>
 <div id="fatal" class="overlay"><h2>游戏未能运行</h2><pre id="fatal-text"></pre><button class="primary" onclick="location.reload()">重新加载</button></div>
 </div>
-<script src="./game.js?v=gpt-20261226-2316" onerror="failRUIN('未能读取 game.js?v=gpt-20261226-2316，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
