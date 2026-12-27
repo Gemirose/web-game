@@ -235,6 +235,15 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
 #btn-jump:active{background:#c59542;color:#121e25;transform:scale(.93)}
 #cam-moment.active{color:var(--gold);box-shadow:inset 0 -2px var(--gold)}
 #crosshair{transition:color 90ms,transform 80ms}.reduce-motion #crosshair{transition:none}
+#crosshair.primed{--fuse:0;color:#ffe6c1}
+#crosshair.primed:before,#crosshair.primed:after{position:absolute;content:"";top:50%;height:2px;width:calc(5px + 25px * var(--fuse));background:linear-gradient(90deg,#ffc35b,#ff7645);box-shadow:0 0 6px #fc7b3477}
+#crosshair.primed:before{right:calc(100% + 7px)}#crosshair.primed:after{left:calc(100% + 7px);transform:scaleX(-1)}
+#btn-use{touch-action:none}#btn-use.down{box-shadow:0 0 0 3px #ffa42d99,0 0 0 6px #fff8,0 0 18px #e6943580}
+#cam-top,#cam-bottom{width:max-content}
+#camera-ui #cam-top{max-width:calc(100% - 2 * var(--gap) - var(--b) - var(--d))}
+.tiny #camera-ui #cam-top button,.tiny #camera-ui #cam-bottom button{padding:0 6px;min-height:35px;font-size:11px}
+#camera-ui #cam-aperture.active{box-shadow:inset 0 -2px var(--gold);color:var(--gold)}
+#cam-aperture{min-width:45px;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body data-input="desktop">
@@ -311,7 +320,7 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
   <button id="cam-controls" aria-label="展开或收起摄影控制"><span id="cam-frame"></span> <span id="cam-chevron">⌄</span></button>
   <div id="cam-clock"><button id="cam-speed">1×</button><input id="cam-scrub" type="range" min="0" max="1" value="0" step="1" aria-label="回放位置"><output id="cam-time"></output></div>
   <button id="cam-readout" aria-label="展开摄影控制和出片选项"></button>
-  <div id="cam-top"><button id="cam-exit">退出摄影</button><button id="cam-view">环绕</button><button id="cam-lens">24 mm</button><button id="cam-filter">纪实</button><button id="cam-format">横幅</button><button id="cam-save" class="primary" data-icon="camera">出片</button></div>
+  <div id="cam-top"><button id="cam-exit">退出摄影</button><button id="cam-view">环绕</button><button id="cam-lens">24 mm</button><button id="cam-aperture" title="景深 · 环绕对焦主体，自由镜头对焦当前准星">深焦</button><button id="cam-filter">纪实</button><button id="cam-format">横幅</button><button id="cam-save" class="primary" data-icon="camera">出片</button></div>
   <span id="cam-tips">拖动画面转向　WASD 移动　Q / E 升降　空格 暂停</span>
   <div id="cam-bottom"><button id="cam-replay">回放</button><button id="cam-moment" title="跳到下一次冲击，慢放关键瞬间">瞬间</button><button id="cam-play">暂停</button><button id="cam-step">逐帧</button><button id="cam-video">录像</button></div>
   <div id="fly-btns" class="touch-only"><button id="cam-up" aria-label="上升">▲</button><button id="cam-down" aria-label="下降">▼</button></div>
