@@ -317,6 +317,23 @@ body.prologue #story-line{top:auto;bottom:11%;display:flex;flex-direction:column
 body.prologue #line-body{font-size:clamp(14px,2.5vh,24px);text-shadow:0 1px 5px #000}
 body.prologue #story-line:after{content:"轻触跳过";color:#c0d1d6;letter-spacing:.22em;font-size:10px}
 #book-film{padding-inline:9px;color:var(--gold)}
+#live{width:min(100%,905px);background:linear-gradient(120deg,#193038fa,#0a171ffb 70%)}#live header small,.live-grid svg{color:var(--gold)}
+.live-grid{display:grid;grid-template-columns:1.02fr 1fr 1fr;gap:18px}.live-grid section+section{border-left:1px solid var(--line);padding-left:18px}
+.live-grid h3{display:flex;align-items:center;gap:9px;margin:0 0 15px;font-size:16px}.live-grid svg{fill:none;stroke:currentColor;stroke-linejoin:round;stroke-width:1.7;width:24px;height:24px}
+.live-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.live-grid button{padding:0 5px;font-size:14px;min-width:0;height:42px}.live-grid button.active{background:#ffcc6a;border-color:#ffcc6a}
+.gestures{margin-top:12px}.gestures button{background:#0c1d24;color:#bde3df}
+.suits button:before{content:"";width:6px;height:15px;background:var(--sw,#e3a64c);border:1px solid #16242977}
+#suit1{--sw:#55a2b4}#suit2{--sw:#d96a4a}#suit3{--sw:#9baf8d}
+#risk-clear{margin-top:12px;width:100%;color:var(--ice)}
+#live p{font-size:12px;line-height:1.6;margin:12px 0 0;color:var(--dim)}
+.compact .live-grid{gap:10px}.compact .live-grid section+section{padding-left:10px}.compact .live-grid h3{margin-bottom:7px;font-size:14px}
+.compact .live-grid button{height:36px;min-height:36px;font-size:12px;padding-inline:2px;gap:3px}
+.tiny .live-grid{gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}.tiny .live-grid section+section{padding-left:6px}
+.tiny .live-grid button{white-space:normal;line-height:1.15;letter-spacing:0}.tiny .live-pair{gap:4px}
+.compact #live p{margin-top:6px}.compact .gestures,.compact #risk-clear{margin-top:6px}
+body.acting :is(#marker,#crosshair,#dock,#objective,#toast){visibility:hidden}
+body:not(.photo) #shade:before{position:absolute;inset:0;content:"";box-shadow:inset 0 0 12vh #902c17c7;opacity:var(--bruise,0);pointer-events:none}
 </style>
 </head>
 <body data-input="desktop">
@@ -445,7 +462,7 @@ body.prologue #story-line:after{content:"轻触跳过";color:#c0d1d6;letter-spac
 </section></div>
 <div id="overlay-settings" class="overlay"><section class="sheet scroll-ok">
   <header><div><small>RUIN / SYSTEM</small><h2>设置与操作</h2></div><button data-close aria-label="关闭" data-icon="close"></button></header>
-  <div id="settings-list"><button id="btn-stories">章节与自建关卡 <kbd>J</kbd></button><button id="btn-garage">车库 <kbd>V</kbd></button><button id="btn-quality">画质</button><button id="btn-motion">镜头震动 · 标准</button><button id="btn-time">光线 · 自然流转</button><button id="btn-weather">天气 · 海岸天气</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">时间倒流 <kbd>Z</kbd></button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
+  <div id="settings-list"><button id="btn-live" class="gold">人物与城市现场 <kbd>H</kbd></button><button id="btn-stories">章节与自建关卡 <kbd>J</kbd></button><button id="btn-garage">车库 <kbd>V</kbd></button><button id="btn-quality">画质</button><button id="btn-motion">镜头震动 · 标准</button><button id="btn-time">光线 · 自然流转</button><button id="btn-weather">天气 · 海岸天气</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">时间倒流 <kbd>Z</kbd></button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
   <p id="control-guide"></p><small id="engine-tag" style="color:var(--dim)"></small>
 </section></div>
 <div id="overlay-map" class="overlay"><section class="sheet wider scroll-ok">
@@ -476,6 +493,25 @@ body.prologue #story-line:after{content:"轻触跳过";color:#c0d1d6;letter-spac
 <div id="overlay-data" class="overlay"><section class="sheet scroll-ok"><header><h2>性能报告</h2><button id="btn-data-close" data-close data-icon="close" aria-label="关闭"></button></header><textarea id="data-text" readonly></textarea><footer><button id="btn-copy" class="primary">复制报告</button></footer></section></div>
 <div id="loading" class="overlay"><svg class="logo"><use href="#ruin"/></svg><span id="loading-text">加载海岛…</span></div>
 <div id="fatal" class="overlay"><h2>游戏未能运行</h2><pre id="fatal-text"></pre><button class="primary" onclick="location.reload()">重新加载</button></div>
+<div id="overlay-live" class="overlay"><section class="sheet wider scroll-ok" id="live">
+  <header><div><small>RUIN　 /　 FIELD NOTES</small><h2>城市现场</h2></div><button data-close data-icon="close" aria-label="返回现场"></button></header>
+  <div class="live-grid">
+    <section><h3><svg viewBox="0 0 24 24"><path d="M4 14v-2a8 8 0 0 1 16 0v2M2 14h20M9 10V4h6v6M5 14c0 8 14 8 14 0"/></svg>人物</h3>
+      <div class="live-pair suits"><button id="suit0"></button><button id="suit1"></button><button id="suit2"></button><button id="suit3"></button></div>
+      <div class="live-pair gestures"><button id="pose0"></button><button id="pose1"></button><button id="pose2"></button><button id="pose3"></button></div>
+      <p>站定后看近景，移动或挥锤即可收起镜头。</p>
+    </section>
+    <section><h3><svg viewBox="0 0 24 24"><path d="M5 16a4 4 0 0 1 0-8 7 7 0 0 1 13-1 4 4 0 1 1 1 8M14 9l-5 6h5l-4 7"/></svg>天气与灾害</h3>
+      <div class="live-pair"><button id="risk-storm">台风</button><button id="risk-quake">地震</button><button id="risk-flood">洪水</button><button id="risk-fire">近楼起火</button></div>
+      <button id="risk-clear">停灾 · 灭火排水</button>
+      <p id="risk-help">可叠加。停灾保留破坏，倒流可恢复留存现场。</p>
+    </section>
+    <section><h3><svg viewBox="0 0 24 24"><path d="M4 15V6q0-3 3-3h10q3 0 3 3v9q0 3-3 3H7q-3 0-3-3ZM4 11h16M8 18l-4 4m12-4 4 4M8 15h1m6 0h1"/></svg>去现场</h3>
+      <div class="live-pair"><button id="visit-bus">公交枢纽</button><button id="visit-metro">地铁入口</button><button id="visit-shop">旧城百货</button><button id="visit-pipe">地下管廊</button><button id="visit-span">跨海大桥</button><button id="visit-ferry">渡轮码头</button></div>
+      <p id="service-status">到站快乘。瞄准管道、桥面或渡轮，按 E 或点交互键。</p>
+    </section>
+  </div>
+</section></div>
 </div>
 <script src="./game.js" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
