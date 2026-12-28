@@ -244,6 +244,72 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
 .tiny #camera-ui #cam-top button,.tiny #camera-ui #cam-bottom button{padding:0 6px;min-height:35px;font-size:11px}
 #camera-ui #cam-aperture.active{box-shadow:inset 0 -2px var(--gold);color:var(--gold)}
 #cam-aperture{min-width:45px;font-variant-numeric:tabular-nums}
+/* 现场手册 */
+#book{width:min(1020px,100%);background:linear-gradient(136deg,#182b34fa,#09151cfa);--mist:#8bcac7}
+#book header,#book-tabs,#book-run,.small-row,#book-sites,#saved-codes{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+#book header{flex-wrap:nowrap}#book header small{margin-left:auto}#book-tabs{flex-wrap:nowrap}
+#book-tabs button{width:auto;background:none;border:0;color:var(--dim);border-radius:0;padding:0 15px;border-bottom:2px solid transparent}
+#note-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(225px,100%),1fr));gap:12px}
+#note-cards article{background:linear-gradient(128deg,#e5dac2,#cbc1ad);box-shadow:0 4px 13px #020b125e;padding:17px;color:#253132;border-top:3px solid #bb843c}
+#note-cards small{font:12px var(--mono);color:#6a5947;letter-spacing:.12em}
+#note-cards h3{font-size:19px;margin:8px 0}#note-cards p{color:inherit;font-family:serif;line-height:1.8;margin:0}
+#book-tabs .active{color:white;border-color:var(--gold)}
+#book-main,#book-story{display:grid;grid-template-columns:1.1fr 1fr;gap:17px}
+#book-story{grid-template-columns:1fr 1.12fr;gap:10px}
+#book-levels,#book-chapters{display:flex;flex-direction:column;gap:4px}
+#book-chapters{max-height:min(394px,calc(var(--h)*.53));overflow:auto;padding-right:4px}
+#book-levels button,#book-chapters button{justify-content:space-between;min-height:44px;text-align:left;letter-spacing:0;padding:0 11px;font-size:13px;gap:6px}
+#book-levels button{min-height:54px}#book-chapters button{color:#b6cbd1;border:0;background:transparent}
+#book-levels small,#book-chapters small{color:var(--mist);font:12px var(--mono)}
+#book-chapters .selected,#book-levels .selected{background:#344348;color:white;box-shadow:inset 3px 0 var(--gold)}
+#book-levels .selected small{color:var(--gold)}
+#book-preview{min-width:0}#book-art{height:clamp(110px,calc(var(--h)*.27),226px);display:flex;flex-direction:column;justify-content:end;padding:16px;background-size:cover;background-position:center 49%;margin-bottom:10px}
+#book-kicker,#line-head{letter-spacing:.17em;color:var(--gold);font-weight:700;text-shadow:0 1px 6px #08111a}
+#book-title{font-size:clamp(21px,calc(var(--h)*.04),33px);margin:3px 0 0;font-weight:650;letter-spacing:.13em}
+#book-address{font-size:13px;color:var(--mist)}#book-task{margin:8px 0;color:white;line-height:1.65}#chapter-text{font-size:13px;margin:6px 0 13px}
+#book-main:has(#book-story[hidden]) :is(#chapter-text,#book-resume){display:none}
+#book-go{flex:1}#book-run{background:#07141cb3;border-left:2px solid var(--gold);padding:8px 12px;margin-bottom:10px;font-size:12px}#book-sites{gap:4px}#book-free{margin-left:auto}
+#book-run button,#saved-codes button{min-height:32px;font-size:12px;padding:0 10px}
+#book-edit{min-width:0}#book-edit input,#book-edit select{display:block;border:1px solid var(--line);background:#061822;color:white;width:100%;padding:6px;min-height:37px;border-radius:3px;font-size:14px}
+#book-edit select{appearance:auto}#book-edit label{display:block;min-width:0;color:#a7c7d0;font-size:12px}
+.edit-fields{display:grid;grid-template-columns:1fr 1.35fr;gap:6px 10px;align-items:end;margin:8px 0}
+#book-edit .small-row button{min-height:36px;padding:0 10px}#book-edit #edit-code{flex:1;min-width:90px;font:13px var(--mono)}
+#saved-codes{margin-top:8px;max-height:84px;overflow:auto}#book footer{margin-top:13px;padding-top:12px}
+#rigs{display:grid;gap:11px;grid-template-columns:repeat(3,1fr)}#rigs button{display:flex;flex-direction:column;min-width:0;background:linear-gradient(155deg,#26414c,#0a1721);padding:22px 5px}
+#rigs button:hover{border-color:var(--gold)}#rigs svg{width:80%;height:88px;color:var(--mist);stroke-width:1.55}#rigs b{font-size:16px}#rigs span{font-size:12px;font-weight:400;color:#bcdae1;white-space:normal}
+#job-pill,#story-line{position:absolute;left:50%;transform:translateX(-50%);background:#09171ee8;min-height:32px;border-color:#bdd4d73d}
+#job-pill{top:calc(var(--a) + var(--gap) + 50px);font-size:12px;color:var(--gold)}
+#story-line{top:calc(var(--a) + var(--gap) + 92px);border:none;padding:11px 20px;max-width:67%;white-space:normal;line-height:1.65;gap:16px;animation:none}
+#line-head{white-space:nowrap}#line-body{font-weight:400}
+#quick-rewind svg{color:var(--ice)}#drive-exit{width:auto;min-width:84px;color:var(--ice)}
+body.driving :is(#tool-0,#tool-1,#tool-2,#tool-3,#btn-xray,#btn-jump,#crosshair,#marker,#quick-rewind,#hint){display:none!important}
+#trial-report{border-top:1px solid var(--line);margin:6px 0 14px}#trial-report p{margin:8px 0}
+#book button{touch-action:pan-y}
+.compact #book{padding:10px 12px}.compact #book-main,.compact #book-story{gap:8px}.compact #book-tabs{gap:1px}
+.compact #book button{min-height:35px;font-size:12px;padding:0 8px}.compact #book header{margin-bottom:8px;padding-bottom:5px}.compact #book footer{gap:5px;padding-top:8px;margin-top:8px}
+.compact #book-chapters{max-height:calc(var(--h)*.55)}.compact #book-levels button{min-height:38px}.compact #book-art{height:88px;padding:6px 10px;margin-bottom:4px}
+.compact #book-address,.compact #book p,.compact #line-body{font-size:12px;line-height:1.45}.compact #book p{margin:4px 0}
+.compact #rigs button{padding:12px 2px}.compact #rigs svg{height:58px}.compact #rigs b{font-size:14px}
+.compact #story-line{top:calc(var(--a) + 92px);max-width:56%;padding:5px 10px;gap:6px}.compact #job-pill{top:calc(var(--a) + 55px)}
+.compact #compass{width:22%;left:45%}.compact #topbar button{min-height:36px;width:37px;height:37px;padding:0 7px}
+.compact #toolbar .tool:not([hidden]){max-width:calc(var(--w)*.083)}
+.tiny #book-story{grid-template-columns:1fr 1fr}.tiny #book-chapters button,.tiny #book-levels button{font-size:11px;gap:2px;padding:0 4px}.tiny #book-chapters small{display:none}
+.tiny #toolbar .tool:not([hidden]){width:calc(var(--w)*.075)}.tiny #book-main{grid-template-columns:1.15fr 1fr}
+body.reversing #camera-ui{display:none}
+body.reversing #shade:after{content:"◀◀　时间倒流";position:absolute;left:50%;transform:translateX(-50%);top:12%;padding:8px 15px;color:#b7f7ec;background:#091923bd;letter-spacing:.2em}
+body.reversing #shade{z-index:4;box-shadow:inset 0 0 80px #79c5cf4d}
+#objective{white-space:normal;max-width:min(580px,calc(var(--w)*.57));text-align:center}
+@keyframes storyIn{from{opacity:0;filter:blur(4px)}to{opacity:1;filter:none}}
+body:not(.reduce-motion) #story-line{animation:storyIn .42s ease-out}
+@media (min-aspect-ratio:5/4){#compass{width:25%;left:45%}}
+.compact #compass{width:18%;left:44%}.tiny .brand div{display:none}
+@media (min-width:900px) and (max-width:1250px){
+  #topbar button span{display:none}#topbar .wide{width:45px;padding:0 10px}
+  #compass{width:20%;left:41%}.brand small{display:none}
+}
+.tiny #book-tabs button{padding:0 5px;letter-spacing:0}.tiny #book header{gap:4px}
+.compact #book-run{gap:5px;padding:5px 7px}.tiny #book-tabs{gap:0}
+.compact #book .small-row{gap:4px}.tiny #book-edit .small-row button{padding:0 4px;font-size:11px}
 </style>
 </head>
 <body data-input="desktop">
@@ -256,9 +322,14 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
   <div id="lift-shade"></div>
   <div class="brand"><svg class="logo"><use href="#ruin"/></svg><div>清零之城<small>DEMOLITION SANDBOX</small></div></div>
   <canvas id="compass" width="840" height="110"></canvas>
+  <button id="job-pill" hidden title="查看本关目标和旅行地点"></button>
+  <button id="story-line" hidden aria-live="polite"><small id="line-head"></small><b id="line-body"></b></button>
   <div id="topbar">
+    <button id="btn-journal" class="wide" title="章节与自建关卡 [J]" aria-label="章节与自建关卡"><svg viewBox="0 0 24 24"><path d="M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3zM12 7v14M6 9h3m-3 4h3m6-4h3m-3 4h3"/></svg><span>章节</span></button>
+    <button id="quick-vehicle" title="车库 [V]" aria-label="车库"><svg viewBox="0 0 24 24"><path d="M2 10h20l-3-6H5zM3 10v9h3v-2h12v2h3v-9M6 13h3m6 0h3"/></svg></button>
     <button id="btn-map" title="海岛地图 [M]" aria-label="海岛地图" class="wide" data-icon="map"><span>地图</span></button>
     <button id="btn-photo" title="摄影模式 [P]" aria-label="摄影模式" class="wide" data-icon="camera"><span>摄影</span></button>
+    <button id="btn-view" title="切换人称 [C]" aria-pressed="false" aria-label="切换第一与第三人称"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3"/><path d="M6 20v-3a6 5 0 0 1 12 0v3M2 8V3h5m10 0h5v5M2 15v6h3m14 0h3v-6"/></svg><span id="view-kind" hidden>第一人称</span></button>
     <button id="btn-sound" title="声音" aria-label="声音" data-icon="sound"></button>
     <button id="btn-settings" title="设置与操作 [Tab]" aria-label="设置与操作" data-icon="settings"></button>
   </div>
@@ -272,6 +343,8 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
     <div id="hint" class="desktop-only"><span><kbd>WASD</kbd> 移动</span><span><i data-icon="mouse"></i> 左键使用</span><span><kbd>Shift</kbd> 奔跑</span><span><kbd>Tab</kbd> 菜单</span></div>
     <div id="chips" class="hide"><span id="chip-charges"></span><button id="btn-delay"></button><button id="btn-plan" data-icon="clock">起爆时序 <kbd>B</kbd></button></div>
     <div id="toolbar">
+      <button id="drive-exit" class="tool" hidden><kbd>V</kbd>下车</button>
+      <button id="quick-rewind" class="tool" hidden title="时间倒流 [Z]"><svg viewBox="0 0 24 24"><path d="M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l4 2"/></svg><kbd>Z</kbd>倒流</button>
       <button id="tool-0" class="tool active" data-icon="hammer"><kbd>1</kbd>破拆锤</button>
       <button id="tool-1" class="tool" data-icon="charge"><kbd>2</kbd>定向爆破</button>
       <button id="tool-2" class="tool" data-icon="resonance"><kbd>3</kbd>共振器</button>
@@ -326,9 +399,46 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
   <div id="fly-btns" class="touch-only"><button id="cam-up" aria-label="上升">▲</button><button id="cam-down" aria-label="下降">▼</button></div>
 </div>
 <div id="toast" role="status"></div>
+<div id="overlay-book" class="overlay"><section class="sheet scroll-ok" id="book">
+  <header><div id="book-tabs"><button id="tab-story">最后一座城</button><button id="tab-edit">自建关卡</button><button id="tab-garage">车库</button><button id="tab-notes">旧物</button></div><small id="book-progress"></small><button data-close aria-label="关闭" data-icon="close"></button></header>
+  <div id="book-notes" hidden><p>走到屋里的桌边，对准桌上的信或照片，点「读一读」或按 E。读过的旧物会留在这里，连同第一次看到它的地址。</p><div id="note-cards"></div></div>
+  <div id="book-run" hidden><b id="book-running"></b><div id="book-sites"></div><button id="book-free">回自由模式</button></div>
+  <div id="book-main">
+    <div id="book-story">
+      <div id="book-chapters" class="scroll-ok"></div>
+      <div id="book-levels"></div>
+    </div>
+    <div id="book-edit" hidden>
+      <div class="small-row"><button id="edit-near">当前位置</button><button id="edit-random">随机地块</button><button id="book-daily">今日同题</button></div>
+      <div class="edit-fields">
+        <label>地图楼号<input id="edit-id" maxlength="5" autocomplete="off"></label><label>放置建筑<select id="edit-build"></select></label>
+        <label>挑战规则<select id="edit-rule"></select></label><label>目标范围<select id="edit-count"></select></label>
+        <label>光线<select id="edit-time"></select></label><label>天气<select id="edit-weather"></select></label>
+        <label>通过分数<input id="edit-pass" type="number" min="35" max="95" inputmode="numeric"></label>
+        <button id="edit-copy">保存并复制</button>
+      </div>
+      <div class="small-row"><input id="edit-code" placeholder="粘贴 RU1- 分享码" aria-label="关卡分享码" maxlength="48" autocomplete="off"><button id="edit-load">读入</button></div>
+      <div id="saved-codes"></div>
+    </div>
+    <div id="book-preview">
+      <div id="book-art"><small id="book-kicker"></small><h2 id="book-title"></h2></div>
+      <b id="book-address"></b><p id="book-task"></p><p id="chapter-text"></p>
+      <div class="small-row"><button id="book-resume">定位进度</button><button id="book-go" class="primary">进入现场</button></div>
+    </div>
+  </div>
+  <div id="book-garage" hidden>
+    <p>在身旁空地调车。前推加速，后拉刹车，再后拉倒车。左右转向，拖动画面环顾。按住主键或空格操作。</p>
+    <div id="rigs">
+      <button id="drive-truck"><svg viewBox="0 0 120 56"><path d="M8 37V24h39l8-15h25l13 15 17 5v10H9M48 24h43M68 9v15M18 21h24"/><circle cx="29" cy="40" r="10"/><circle cx="90" cy="40" r="10"/></svg><b>工地越野车</b><span>巡城和跨海 · 主键手刹</span></button>
+      <button id="drive-excavator"><svg viewBox="0 0 120 56"><path d="M7 35V22h20V6h19l6 17h10v12zM28 22h22M60 27 77 4l22 9 7 28M91 36l15 5-4 8-15-2zM57 22 76 1"/><rect x="10" y="38" width="56" height="13" rx="6"/><path d="M18 44h39"/></svg><b>履带挖掘机</b><span>抬头升臂 · 主键下铲</span></button>
+      <button id="drive-robot"><svg viewBox="0 0 120 56"><path d="M11 35V21l11-9h29l9 13v10zM64 32l14-20h12l8 30M61 23l15-15h16M95 24v22h18M28 12V3M16 28h27"/><rect x="9" y="38" width="58" height="13" rx="6"/></svg><b>破拆机器人</b><span>原地转向 · 主键推铲</span></button>
+    </div>
+  </div>
+  <footer><button id="pin-world">留存此刻</button><button id="book-back">时间倒流</button><button id="reset-world">复原全城</button><button data-close>返回现场</button></footer>
+</section></div>
 <div id="overlay-settings" class="overlay"><section class="sheet scroll-ok">
   <header><div><small>RUIN / SYSTEM</small><h2>设置与操作</h2></div><button data-close aria-label="关闭" data-icon="close"></button></header>
-  <div id="settings-list"><button id="btn-quality">画质</button><button id="btn-motion">镜头震动 · 标准</button><button id="btn-time">光线 · 自然流转</button><button id="btn-weather">天气 · 海岸天气</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">回到起爆前</button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
+  <div id="settings-list"><button id="btn-stories">章节与自建关卡 <kbd>J</kbd></button><button id="btn-garage">车库 <kbd>V</kbd></button><button id="btn-quality">画质</button><button id="btn-motion">镜头震动 · 标准</button><button id="btn-time">光线 · 自然流转</button><button id="btn-weather">天气 · 海岸天气</button><button id="btn-mode">结构强度</button><button id="btn-restart">复原附近建筑</button><button id="btn-rewind">时间倒流 <kbd>Z</kbd></button><button id="btn-stats">性能面板 <kbd>G</kbd></button><button id="btn-data">性能报告</button><button id="btn-history">清零报告</button><button id="btn-full">切换全屏</button><button id="btn-coop">双人协作</button></div>
   <p id="control-guide"></p><small id="engine-tag" style="color:var(--dim)"></small>
 </section></div>
 <div id="overlay-map" class="overlay"><section class="sheet wider scroll-ok">
@@ -348,6 +458,7 @@ body:not(.reduce-motion) #tool-boom.ready.down{animation:arming .22s ease-out in
 <div id="overlay-report" class="overlay"><section class="sheet scroll-ok">
   <header><div><small>RUIN / AFTER ACTION</small><h2>清零报告</h2></div><button data-close data-icon="close" aria-label="关闭"></button></header>
   <div id="score-summary"><div><h3 id="score-name"></h3><span id="score-label" class="gold"></span></div><strong id="score">—</strong></div>
+  <div id="trial-report" hidden><p id="book-result"></p><div class="small-row"><button id="book-browse">章节与目标</button><button id="book-retry">重试</button><button id="book-next" class="primary">下一关　→</button></div></div>
   <div id="score-items"></div><p id="score-detail"></p>
   <footer><button id="report-reset">复原</button><button id="report-replay">回放</button><button data-close class="primary">继续探索</button></footer>
 </section></div>
