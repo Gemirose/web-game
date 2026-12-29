@@ -324,7 +324,7 @@ body.prologue #story-line:after{content:"轻触跳过";color:#c0d1d6;letter-spac
 .gestures{margin-top:12px}.gestures button{background:#0c1d24;color:#bde3df}
 .suits button:before{content:"";width:6px;height:15px;background:var(--sw,#e3a64c);border:1px solid #16242977}
 #suit1{--sw:#55a2b4}#suit2{--sw:#d96a4a}#suit3{--sw:#9baf8d}
-#risk-clear{margin-top:12px;width:100%;color:var(--ice)}
+.live-grid .fronts{margin-top:7px;grid-template-columns:repeat(3,minmax(0,1fr))}.live-grid .fronts button{font-size:13px;height:35px;min-height:35px}.live-grid .fronts button:last-child{grid-column:span 2}.live-grid #risk-clear{margin-top:8px;width:100%;color:var(--ice)}
 #live p{font-size:12px;line-height:1.6;margin:12px 0 0;color:var(--dim)}
 .compact .live-grid{gap:10px}.compact .live-grid section+section{padding-left:10px}.compact .live-grid h3{margin-bottom:7px;font-size:14px}
 .compact .live-grid button{height:36px;min-height:36px;font-size:12px;padding-inline:2px;gap:3px}
@@ -540,8 +540,13 @@ body.photo :is(#ride,#ride-keys){display:none}
     </section>
     <section><h3><svg viewBox="0 0 24 24"><path d="M5 16a4 4 0 0 1 0-8 7 7 0 0 1 13-1 4 4 0 1 1 1 8M14 9l-5 6h5l-4 7"/></svg>天气与灾害</h3>
       <div class="live-pair"><button id="risk-storm">台风</button><button id="risk-quake">地震</button><button id="risk-flood">洪水</button><button id="risk-fire">近楼起火</button></div>
+      <div class="live-pair fronts" role="group" aria-label="强天气与海浪">
+        <button id="risk-downpour">暴雨</button><button id="risk-thunder">雷暴</button><button id="risk-hail">冰雹</button>
+        <button id="risk-fog">浓雾</button><button id="risk-dust">沙尘暴</button><button id="risk-snow">暴雪</button>
+        <button id="risk-tornado">龙卷风</button><button id="risk-tsunami">海啸</button>
+      </div>
       <button id="risk-clear">停灾 · 灭火排水</button>
-      <p id="risk-help">可叠加。停灾保留破坏，倒流可恢复留存现场。</p>
+      <p id="risk-help">强天气任选一种，可叠加台风、地震、洪水和火灾。再点关闭，停灾保留破坏。</p>
     </section>
     <section><h3><svg viewBox="0 0 24 24"><path d="M4 15V6q0-3 3-3h10q3 0 3 3v9q0 3-3 3H7q-3 0-3-3ZM4 11h16M8 18l-4 4m12-4 4 4M8 15h1m6 0h1"/></svg>去现场</h3>
       <div class="live-pair"><button id="visit-bus">公交候车</button><button id="visit-metro">地铁进站</button><button id="visit-shop">旧城百货</button><button id="visit-pipe">地下管廊</button><button id="visit-span">跨海大桥</button><button id="visit-ferry">渡轮码头</button></div>
@@ -555,5 +560,5 @@ body.photo :is(#ride,#ride-keys){display:none}
 </section></div>
 <div id="overlay-retail" class="overlay"><section id="retail-panel" class="sheet scroll-ok"></section></div>
 </div>
-<script src="./game.js?v=ee4fa970a6deb121" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js?v=77925510d3631c6" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
