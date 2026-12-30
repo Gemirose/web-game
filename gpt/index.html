@@ -349,22 +349,17 @@ body:not(.photo) #shade:before{position:absolute;inset:0;content:"";box-shadow:i
 #service-times{margin-top:9px;display:flex;gap:4px}
 #service-times button{flex:1;min-height:34px;height:34px;letter-spacing:0;font-size:12px;padding:0 3px}
 .tiny #service-times{display:grid;grid-template-columns:repeat(2,1fr)}
+#live .service-speed{display:flex;align-items:center;gap:8px;font-size:12px;color:#d1e6e4;min-height:34px;cursor:pointer}
+#live #service-fast{accent-color:var(--ice);width:18px;height:18px;margin:0}
 #live #service-status{font-size:12px;line-height:1.55;margin:8px 0 0;color:#bbd8d9}
 #ride-stops:before{position:absolute;content:"";background:#607b84;left:5%;right:5%;height:2px;top:10px}
 #ride i{position:absolute;bottom:0;left:0;width:var(--progress,0);background:var(--route);height:2px}
-#ride-keys{position:absolute;display:flex;justify-content:center;bottom:calc(var(--c) + 85px);left:50%;transform:translateX(-50%);gap:5px;z-index:3}
-#ride-keys button{min-height:38px;padding:0 11px;font-size:13px;gap:5px;background:#0d2430ec;color:#e4f0f0}
-#ride-keys button.active{color:var(--ice);border-color:var(--ice)}
-#ride-keys button:hover{color:var(--gold)}
-body.passenger :is(#marker,#crosshair,#objective,#hint,#inset,#btn-jump,#btn-use,#tool-0,#tool-1,#tool-2,#tool-3,#btn-xray,#intel,#report-link,#quick-vehicle){display:none!important}
-body.passenger #btn-act{bottom:calc(var(--c) + 139px)}
+body.passenger :is(#btn-act,#marker,#crosshair,#objective,#hint,#inset,#btn-jump,#btn-use,#tool-0,#tool-1,#tool-2,#tool-3,#btn-xray,#intel,#report-link,#quick-vehicle){display:none!important}
 body.passenger #toast{top:auto;bottom:42%}body.passenger #chips{display:none}
 .compact #ride{padding:6px 9px;top:calc(var(--a) + 57px);left:calc(var(--d) + 12px);max-width:54%}
 .compact #ride strong{font-size:13px}.compact #ride-line{font-size:11px}.compact #ride-stage{font-size:11px}
-.compact #ride-keys{bottom:calc(var(--c) + 62px);gap:4px}.compact #ride-keys button{min-height:34px;font-size:12px;padding-inline:8px}
-.compact body.passenger #btn-act{bottom:calc(var(--c) + 104px);min-height:36px;font-size:13px}
-.tiny #ride-stops{display:none}.tiny #ride-keys button{padding-inline:5px;letter-spacing:0;font-size:11px}
-body.photo :is(#ride,#ride-keys){display:none}
+.tiny #ride-stops{display:none}
+body.photo #ride{display:none}
 </style>
 </head>
 <body data-input="desktop">
@@ -375,11 +370,7 @@ body.photo :is(#ride,#ride-keys){display:none}
 <canvas id="gl" aria-label="海岛拆除沙盒"></canvas><div id="shade"></div><div id="touch-layer"></div>
 <div id="hud">
   <aside id="ride" hidden><strong><span id="ride-line"></span><span id="ride-name"></span></strong><span id="ride-stage" role="status"></span><div id="ride-stops"></div><i></i></aside>
-  <nav id="ride-keys" hidden aria-label="乘车操作">
-    <button id="ride-route" title="换乘 [U]">换乘</button><button id="ride-reverse" title="换向 [N]">换向</button>
-    <button id="ride-rate" title="切换乘车速度 [L]">快进</button>
-    <button id="ride-skip" title="跳过当前行程 [K]">跳过候车</button><button id="ride-exit" title="出站或下车 [Y]">出站</button>
-  </nav>
+
   <div id="lift-shade"></div>
   <div class="brand"><svg class="logo"><use href="#ruin"/></svg><div>清零之城<small>DEMOLITION SANDBOX</small></div></div>
   <canvas id="compass" width="840" height="110"></canvas>
@@ -549,16 +540,17 @@ body.photo :is(#ride,#ride-keys){display:none}
       <p id="risk-help">强天气任选一种，可叠加台风、地震、洪水和火灾。再点关闭，停灾保留破坏。</p>
     </section>
     <section><h3><svg viewBox="0 0 24 24"><path d="M4 15V6q0-3 3-3h10q3 0 3 3v9q0 3-3 3H7q-3 0-3-3ZM4 11h16M8 18l-4 4m12-4 4 4M8 15h1m6 0h1"/></svg>去现场</h3>
-      <div class="live-pair"><button id="visit-bus">公交候车</button><button id="visit-metro">地铁进站</button><button id="visit-shop">旧城百货</button><button id="visit-pipe">地下管廊</button><button id="visit-span">跨海大桥</button><button id="visit-ferry">渡轮码头</button></div>
+      <div class="live-pair"><button id="visit-bus">公交站牌</button><button id="visit-metro">地铁站口</button><button id="visit-shop">旧城百货</button><button id="visit-pipe">地下管廊</button><button id="visit-span">跨海大桥</button><button id="visit-ferry">渡轮码头</button></div>
       <div id="service-times" role="group" aria-label="切换全城作息时段">
         <button id="hour-peak">早高峰</button><button id="hour-day">午后</button>
         <button id="hour-late">末班前</button><button id="hour-night">深夜</button>
       </div>
-      <p id="service-status" role="status">可进站乘车，候车和行车都能快进。</p>
+      <p id="service-status" role="status">步行过闸，开门后走进车厢。</p>
+      <label class="service-speed"><input type="checkbox" id="service-fast">加快候车和行驶，保留正常上下车时间</label>
     </section>
   </div>
 </section></div>
 <div id="overlay-retail" class="overlay"><section id="retail-panel" class="sheet scroll-ok"></section></div>
 </div>
-<script src="./game.js?v=77925510d3631c6" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js?v=c0f41b7a5bf49994" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
