@@ -354,8 +354,9 @@ body:not(.photo) #shade:before{position:absolute;inset:0;content:"";box-shadow:i
 #live #service-status{font-size:12px;line-height:1.55;margin:8px 0 0;color:#bbd8d9}
 #ride-stops:before{position:absolute;content:"";background:#607b84;left:5%;right:5%;height:2px;top:10px}
 #ride i{position:absolute;bottom:0;left:0;width:var(--progress,0);background:var(--route);height:2px}
-body.passenger :is(#btn-act,#marker,#crosshair,#objective,#hint,#inset,#btn-jump,#btn-use,#tool-0,#tool-1,#tool-2,#tool-3,#btn-xray,#intel,#report-link,#quick-vehicle){display:none!important}
-body.passenger #toast{top:auto;bottom:42%}body.passenger #chips{display:none}
+body.passenger :is(#btn-act,#marker,#objective,#hint,#inset,#btn-jump,#intel,#report-link,#quick-vehicle){display:none!important}
+body.passenger #toast{top:auto;bottom:42%}#ride-brake{position:absolute;right:calc(var(--b) + 14px);top:calc(var(--a) + 65px);padding:9px 12px;background:#651f1ded;border:1px solid #fc9b7c;color:#ffe6c5;font-size:13px;letter-spacing:.06em}
+body.photo #ride-brake{display:none}
 .compact #ride{padding:6px 9px;top:calc(var(--a) + 57px);left:calc(var(--d) + 12px);max-width:54%}
 .compact #ride strong{font-size:13px}.compact #ride-line{font-size:11px}.compact #ride-stage{font-size:11px}
 .tiny #ride-stops{display:none}
@@ -369,6 +370,7 @@ body.photo #ride{display:none}
 </defs></svg>
 <canvas id="gl" aria-label="海岛拆除沙盒"></canvas><div id="shade"></div><div id="touch-layer"></div>
 <div id="hud">
+  <button id="ride-brake" hidden title="紧急制动 [I]">紧急制动 <kbd>I</kbd></button>
   <aside id="ride" hidden><strong><span id="ride-line"></span><span id="ride-name"></span></strong><span id="ride-stage" role="status"></span><div id="ride-stops"></div><i></i></aside>
 
   <div id="lift-shade"></div>
@@ -552,5 +554,5 @@ body.photo #ride{display:none}
 </section></div>
 <div id="overlay-retail" class="overlay"><section id="retail-panel" class="sheet scroll-ok"></section></div>
 </div>
-<script src="./game.js?v=c0f41b7a5bf49994" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
+<script src="./game.js?v=8f536af823393584" onerror="failRUIN('未能读取 game.js，请检查页面与构建文件是否位于同一目录。')"></script>
 </body></html>
